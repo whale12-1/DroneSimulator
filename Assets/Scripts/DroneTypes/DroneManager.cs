@@ -26,8 +26,8 @@ public class DroneManager : MonoBehaviour
     [SerializeField] private float outOfBoundsGrace = 5f;
     [Tooltip("Высота возврата над точкой респавна")]
     [SerializeField] private float outOfBoundsReturnHeight = 25f;
-    [Tooltip("Зазор над землёй при спавне (мотор выключен — дрон не падает)")]
-    [SerializeField] private float spawnGroundOffset = 0.8f;
+    [Tooltip("Зазор между нижней точкой коллайдера и опорой при спавне (мотор выключен — дрон не падает)")]
+    [SerializeField] private float spawnGroundOffset = 0.05f;
 
     /// <summary>Дрон вышел за пределы полигона (растёт полоса помех).</summary>
     public bool IsOutOfBounds { get; private set; }
@@ -199,7 +199,7 @@ public class DroneManager : MonoBehaviour
         EWService.BoundaryJamIntensity = 0f;
 
         Transform anchor = respawnPoint != null ? respawnPoint : mapCenter;
-        Vector3 spawn = ResolveSpawnPosition(anchor.position + Vector3.up * outOfBoundsReturnHeight);
+        Vector3 spawn = ResolveSpawnPosition(anchor.position + Vector3.up * outOfBoundsReturnHeight, drone);
         Quaternion rotation = anchor.rotation;
 
         Rigidbody body = drone.GetComponent<Rigidbody>();
@@ -219,8 +219,9 @@ public class DroneManager : MonoBehaviour
     }
 
     // Опускает точку спавна на опору под ней: дрон с выключенным мотором
-    // не должен падать с 10 метров.
-    private Vector3 ResolveSpawnPosition(Vector3 desired)
+    // не должен падать с 10 метров. Высота считается от НИЖНЕЙ точки коллайдера,
+    // поэтому после смены формы коллайдера дрон не повисает в воздухе.
+    private Vector3 ResolveSpawnPosition(Vector3 desired, GameObject drone)
     {
         Vector3 origin = desired + Vector3.up * 5f;
         RaycastHit[] hits = Physics.RaycastAll(origin, Vector3.down, 400f, ~0, QueryTriggerInteraction.Ignore);
@@ -236,7 +237,52 @@ public class DroneManager : MonoBehaviour
 
         if (best == float.MaxValue) return desired;
 
-        return origin + Vector3.down * best + Vector3.up * spawnGroundOffset;
+        float bottomOffset = GetColliderBottomOffset(drone);
+        float clearance = Mathf.Clamp(spawnGroundOffset, 0f, 0.25f);
+        return origin + Vector3.down * best + Vector3.up * (bottomOffset + clearance);
+    }
+
+    // Расстояние от корня дрона до самой нижней точки его коллайдеров (в метрах).
+    private static float GetColliderBottomOffset(GameObject drone)
+    {
+        if (drone == null) return 0f;
+
+        float maxOffset = 0f;
+        bool found = false;
+
+        foreach (Collider collider in drone.GetComponentsInChildren<Collider>(true))
+        {
+            if (collider == null || collider.isTrigger) continue;
+
+            Bounds bounds = collider.bounds;
+            if (bounds.size.sqrMagnitude <= 0.000001f) continue;
+
+            float offset = drone.transform.position.y - bounds.min.y;
+            if (!found || offset > maxOffset) maxOffset = offset;
+            found = true;
+        }
+
+        return found ? Mathf.Max(0f, maxOffset) : 0f;
+    }
+
+    private void PlaceDroneOnSupport(GameObject drone, Vector3 desired, Quaternion rotation)
+    {
+        if (drone == null) return;
+
+        Vector3 spawn = ResolveSpawnPosition(desired, drone);
+        Rigidbody body = drone.GetComponent<Rigidbody>();
+
+        if (body != null)
+        {
+            body.position = spawn;
+            body.rotation = rotation;
+            body.linearVelocity = Vector3.zero;
+            body.angularVelocity = Vector3.zero;
+        }
+        else
+        {
+            drone.transform.SetPositionAndRotation(spawn, rotation);
+        }
     }
 
     // Роль задана явно (DroneConfig.droneRole); проверка по имени осталась
@@ -425,10 +471,10 @@ public class DroneManager : MonoBehaviour
 
         Vector3 spawnPos = respawnPoint != null ? respawnPoint.position : Vector3.zero;
         Quaternion spawnRot = respawnPoint != null ? respawnPoint.rotation : Quaternion.identity;
-        spawnPos = ResolveSpawnPosition(spawnPos);
 
         GameObject newDrone = Instantiate(slot.prefab, spawnPos, spawnRot);
         slot.droneObject = newDrone;
+        PlaceDroneOnSupport(newDrone, spawnPos, spawnRot);
 
         SelectDroneByIndex(index);
         Debug.Log("<color=green>[DroneManager]</color> Ударный дрон успешно возрожден!");
@@ -457,10 +503,10 @@ public class DroneManager : MonoBehaviour
 
         if (slot.droneObject != null) Destroy(slot.droneObject);
 
-        // Безопасная высота: ищем опору под точкой спавна (мотор ещё не запущен).
-        Vector3 spawnPos = ResolveSpawnPosition(position);
-        GameObject newDrone = Instantiate(slot.prefab, spawnPos, rotation);
+        // Безопасная высота: считаем от нижней точки коллайдера уже созданного дрона.
+        GameObject newDrone = Instantiate(slot.prefab, position, rotation);
         slot.droneObject = newDrone;
+        PlaceDroneOnSupport(newDrone, position, rotation);
 
         SelectDroneByIndex(index);
         Debug.Log("<color=green>[DroneManager]</color> Ударный дрон заспавнен на новой точке!");

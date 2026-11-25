@@ -193,6 +193,9 @@ public class DroneFlightController : MonoBehaviour
             // Плавный возврат в центр (как пружина на пульте), если мышь не двигается
             if (Mathf.Abs(mouseX) < 0.01f) targetRollInput = Mathf.MoveTowards(targetRollInput, 0f, Time.deltaTime * centeringSpeed);
             if (Mathf.Abs(mouseY) < 0.01f) targetPitchInput = Mathf.MoveTowards(targetPitchInput, 0f, Time.deltaTime * centeringSpeed);
+
+            // При управлении мышью A/D всё равно остаются рысканием.
+            UpdateStickRate(ref targetYawInput, Input.GetKey(KeyCode.D), Input.GetKey(KeyCode.A), Time.deltaTime);
         }
         else
         {
@@ -206,12 +209,16 @@ public class DroneFlightController : MonoBehaviour
                 pitchDownKey = KeyCode.UpArrow;
             }
 
-            UpdateStickRate(ref targetPitchInput, pitchUpKey, pitchDownKey);
-            UpdateStickRate(ref targetRollInput, KeyCode.RightArrow, KeyCode.LeftArrow);
+            // Явная раскладка: стрелки — Pitch/Roll, A/D — Yaw.
+            ApplyStickInput(
+                Input.GetKey(pitchUpKey),
+                Input.GetKey(pitchDownKey),
+                Input.GetKey(KeyCode.LeftArrow),
+                Input.GetKey(KeyCode.RightArrow),
+                Input.GetKey(KeyCode.A),
+                Input.GetKey(KeyCode.D),
+                Time.deltaTime);
         }
-
-        // Yaw (Рыскание) всегда остается на клавишах A/D
-        UpdateStickRate(ref targetYawInput, KeyCode.D, KeyCode.A);
 
         if (!hoverMode)
         {
@@ -237,15 +244,20 @@ public class DroneFlightController : MonoBehaviour
         }
     }
 
-    private void UpdateStickRate(ref float value, KeyCode positive, KeyCode negative)
+    // Единая точка раскладки: A/D — Yaw, стрелки — Pitch/Roll.
+    private void ApplyStickInput(bool pitchUp, bool pitchDown, bool rollLeft, bool rollRight, bool yawLeft, bool yawRight, float deltaTime)
     {
-        bool pos = Input.GetKey(positive);
-        bool neg = Input.GetKey(negative);
+        UpdateStickRate(ref targetPitchInput, pitchUp, pitchDown, deltaTime);
+        UpdateStickRate(ref targetRollInput, rollRight, rollLeft, deltaTime);
+        UpdateStickRate(ref targetYawInput, yawRight, yawLeft, deltaTime);
+    }
 
-        if (pos ^ neg)
-            value = Mathf.MoveTowards(value, pos ? 1f : -1f, Time.deltaTime * stickSpeed);
+    private void UpdateStickRate(ref float value, bool positive, bool negative, float deltaTime)
+    {
+        if (positive ^ negative)
+            value = Mathf.MoveTowards(value, positive ? 1f : -1f, deltaTime * stickSpeed);
         else
-            value = Mathf.MoveTowards(value, 0f, Time.deltaTime * centeringSpeed);
+            value = Mathf.MoveTowards(value, 0f, deltaTime * centeringSpeed);
     }
 
     private void RefreshInputSettings()
@@ -335,9 +347,11 @@ public class DroneFlightController : MonoBehaviour
             float currentPitch = NormalizeAngle(transform.localEulerAngles.x);
             float currentRoll = NormalizeAngle(transform.localEulerAngles.z);
 
-            float desiredPitch = hoverMode ? 0f : targetPitchInput * maxAngle;
+            // Hover отвечает за удержание высоты, но не блокирует крен/тангаж:
+            // при отпущенных стиках target*-Input = 0, поэтому авто-выравнивание сохраняется.
+            float desiredPitch = targetPitchInput * maxAngle;
             // Инвертируем desiredRoll, так как наклон вправо в Unity — это отрицательный угол по Z
-            float desiredRoll = hoverMode ? 0f : -targetRollInput * maxAngle;
+            float desiredRoll = -targetRollInput * maxAngle;
 
             float response = hoverMode ? 6f : 4f;
             targetPitchRate = (desiredPitch - currentPitch) * response;

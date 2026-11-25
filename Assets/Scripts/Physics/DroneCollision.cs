@@ -1,4 +1,3 @@
-using System.Linq;
 using UnityEngine;
 
 [RequireComponent(typeof(Rigidbody))]
@@ -6,6 +5,12 @@ public class DroneCollision : MonoBehaviour, IPrimaryActionHandler
 {
     [Header("Профиль Дрона")]
     [SerializeField] private DroneConfig config;
+
+    [Header("Порог удара")]
+    [Tooltip("Единый порог полной относительной скорости удара. Ниже — касание/аккуратная посадка, выше — детонация.")]
+    [SerializeField] private float structureImpactVelocity = 3f;
+    [Tooltip("Временный лог контактов: имя объекта, слой, полная скорость удара.")]
+    [SerializeField] private bool debugContacts = false;
 
     private bool isExploded;
     private DroneFlightController flightController;
@@ -61,20 +66,49 @@ public class DroneCollision : MonoBehaviour, IPrimaryActionHandler
 
         if (isExploded) return;
 
+        Collider other = collision.collider;
+        Transform otherRoot = other != null ? other.transform.root : collision.transform.root;
+
+        // Удар считаем по полной относительной скорости: касание на малой скорости безопасно,
+        // а удар/скольжение на скорости выше порога детонирует.
         float impactVelocity = collision.relativeVelocity.magnitude;
+
         bool explodeAny = config != null && config.explodeOnAnyCollision;
-        float minVelocity = config != null ? config.minImpactVelocity : 3.0f;
         string[] hazardTags = (config != null && config.instantExplodeTags != null)
             ? config.instantExplodeTags
             : new[] { "Hazard" };
 
-        bool hitHazardTag = hazardTags.Contains(collision.gameObject.tag);
+        bool hitHazardTag = MatchesAnyTag(hazardTags, otherRoot, other != null ? other.gameObject : collision.gameObject);
+        float minVelocity = config != null ? config.minImpactVelocity : structureImpactVelocity;
+
+        if (debugContacts)
+        {
+            Debug.Log($"[DroneCollision] {name}: contact '{other?.name}', layer={LayerMask.LayerToName(other != null ? other.gameObject.layer : 0)}, rootTag={otherRoot.tag}, " +
+                      $"impactVelocity={impactVelocity:F2}, threshold={minVelocity:F2}, hazard={hitHazardTag}, explodeAny={explodeAny}", this);
+        }
 
         if (!explodeAny && !hitHazardTag && impactVelocity < minVelocity) return;
 
         ResolveContact(collision, out Vector3 contactPoint, out Vector3 hitNormal);
-        ApplyDirectDamage(collision.collider, contactPoint, hitNormal, transform.forward);
-        Explode(contactPoint, collision.collider);
+        ApplyDirectDamage(other, contactPoint, hitNormal, transform.forward);
+        Explode(contactPoint, other);
+    }
+
+    // Теги берём с корня объекта: тег на дочернем коллайдере (модуль техники) тоже учитывается.
+    // Сравниваем строки, а не CompareTag: для несуществующего в проекте тега CompareTag пишет ошибку в консоль.
+    private static bool MatchesAnyTag(string[] tags, Transform root, GameObject colliderObject)
+    {
+        if (tags == null) return false;
+
+        for (int i = 0; i < tags.Length; i++)
+        {
+            string tag = tags[i];
+            if (string.IsNullOrEmpty(tag)) continue;
+            if (root != null && root.gameObject.tag == tag) return true;
+            if (colliderObject != null && colliderObject.tag == tag) return true;
+        }
+
+        return false;
     }
 
     private void ResolveContact(Collision collision, out Vector3 point, out Vector3 normal)
@@ -89,6 +123,8 @@ public class DroneCollision : MonoBehaviour, IPrimaryActionHandler
         point = transform.position;
         normal = -transform.forward;
 
+        if (collision.collider == null) return;
+
         Ray ray = new Ray(transform.position - transform.forward, transform.forward);
         if (collision.collider.Raycast(ray, out RaycastHit hit, 5.0f))
         {
@@ -99,6 +135,8 @@ public class DroneCollision : MonoBehaviour, IPrimaryActionHandler
 
     private void ApplyDirectDamage(Collider hitCollider, Vector3 point, Vector3 normal, Vector3 flightDir)
     {
+        if (hitCollider == null) return;
+
         // Термобарический заряд игнорирует острые углы брони
         Vector3 effectiveNormal = CurrentWarhead == WarheadType.Thermobaric ? -flightDir : normal;
 
