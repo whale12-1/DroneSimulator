@@ -39,6 +39,24 @@ public static class GameInput
     public const string PitchNegativePath = "<Keyboard>/downArrow";
     public const string RollPositivePath = "<Keyboard>/rightArrow";
     public const string RollNegativePath = "<Keyboard>/leftArrow";
+
+    // Mode 2 для геймпада: левый стик — газ/рыскание, правый — тангаж/крен.
+    // Пути добавляются отдельными (некомпозитными) привязками к тем же действиям:
+    // InputSystem для Value-действий выбирает наиболее отклонённый контрол,
+    // поэтому клавиатура и стик не суммируются, а «перебивают» друг друга по величине.
+    public const string ThrottleGamepadPath = "<Gamepad>/leftStick/y";
+    public const string YawGamepadPath = "<Gamepad>/leftStick/x";
+    public const string PitchGamepadPath = "<Gamepad>/rightStick/y";
+    public const string RollGamepadPath = "<Gamepad>/rightStick/x";
+    public const string MotorStartGamepadPath = "<Gamepad>/start";
+
+    // Generic <Joystick> (HOTAS/дешёвые HID-джойстики): основной стик — тангаж/крен,
+    // твист — рыскание, триггер — газ. Отсутствующие у устройства контролы просто не разрешаются.
+    public const string ThrottleJoystickPath = "<Joystick>/trigger";
+    public const string YawJoystickPath = "<Joystick>/twist";
+    public const string PitchJoystickPath = "<Joystick>/stick/y";
+    public const string RollJoystickPath = "<Joystick>/stick/x";
+
     public const string GimbalUpPath = "<Keyboard>/r";
     public const string GimbalDownPath = "<Keyboard>/f";
     public const string GimbalLeftPath = "<Keyboard>/q";
@@ -53,6 +71,10 @@ public static class GameInput
     public const string GimbalResetPath = "<Keyboard>/c";
 
     private const float DeadZone = 0.01f;
+
+    // Группы привязок устройств (используются в BuildAsset и в .inputactions-ассете).
+    public const string GamepadGroup = "Gamepad";
+    public const string JoystickGroup = "Joystick";
 
     private static InputActionAsset asset;
     private static InputActionMap droneMap;
@@ -86,6 +108,16 @@ public static class GameInput
     public static float ThrottleAxis
     {
         get { return ReadAxis(Throttle); }
+    }
+
+    /// <summary>
+    /// Ось действия с пересчётом мёртвой зоны из настроек (ControlSettings.stickDeadZone).
+    /// Значения ниже зоны обнуляются, остальные растягиваются в диапазон 0..1,
+    /// чтобы стик не «прыгал» на краю зоны.
+    /// </summary>
+    public static float GetDeadZonedAxis(string actionName, float deadZone)
+    {
+        return ReadAxis(actionName, deadZone);
     }
 
     public static float YawAxis
@@ -234,10 +266,18 @@ public static class GameInput
         asset.name = "InputSystem_Actions";
         droneMap = asset.AddActionMap(DroneMapName);
 
-        AddAxisAction(droneMap, Throttle, ThrottlePositivePath, ThrottleNegativePath);
-        AddAxisAction(droneMap, Yaw, YawPositivePath, YawNegativePath);
-        AddAxisAction(droneMap, Pitch, PitchPositivePath, PitchNegativePath);
-        AddAxisAction(droneMap, Roll, RollPositivePath, RollNegativePath);
+        InputAction throttle = AddAxisAction(droneMap, Throttle, ThrottlePositivePath, ThrottleNegativePath);
+        AddDeviceBindings(throttle, ThrottleGamepadPath, ThrottleJoystickPath);
+
+        InputAction yaw = AddAxisAction(droneMap, Yaw, YawPositivePath, YawNegativePath);
+        AddDeviceBindings(yaw, YawGamepadPath, YawJoystickPath);
+
+        InputAction pitch = AddAxisAction(droneMap, Pitch, PitchPositivePath, PitchNegativePath);
+        AddDeviceBindings(pitch, PitchGamepadPath, PitchJoystickPath);
+
+        InputAction roll = AddAxisAction(droneMap, Roll, RollPositivePath, RollNegativePath);
+        AddDeviceBindings(roll, RollGamepadPath, RollJoystickPath);
+
         AddAxisAction(droneMap, Zoom, ZoomPositivePath, ZoomNegativePath);
         AddVectorAction(droneMap, Gimbal, GimbalUpPath, GimbalDownPath, GimbalLeftPath, GimbalRightPath);
 
@@ -245,10 +285,27 @@ public static class GameInput
         primary.started += OnPrimaryStarted;
 
         droneMap.AddAction(NightVision, InputActionType.Button, NightVisionPath);
-        droneMap.AddAction(MotorStart, InputActionType.Button, MotorStartPath);
+
+        InputAction motorStart = droneMap.AddAction(MotorStart, InputActionType.Button, MotorStartPath);
+        motorStart.AddBinding(MotorStartGamepadPath, groups: GamepadGroup);
+
         droneMap.AddAction(HoverToggle, InputActionType.Button, HoverTogglePath);
         droneMap.AddAction(AngleToggle, InputActionType.Button, AngleTogglePath);
         droneMap.AddAction(GimbalReset, InputActionType.Button, GimbalResetPath);
+    }
+
+    // Биндинги устройств дописываются в конец действия, поэтому индексы клавиатурного
+    // композита (0 — композит, 1 — negative, 2 — positive) не меняются и RebindService
+    // продолжает переназначать именно клавиатурные части.
+    private static void AddDeviceBindings(InputAction action, string gamepadPath, string joystickPath)
+    {
+        if (action == null) return;
+
+        if (!string.IsNullOrEmpty(gamepadPath))
+            action.AddBinding(gamepadPath, groups: GamepadGroup);
+
+        if (!string.IsNullOrEmpty(joystickPath))
+            action.AddBinding(joystickPath, groups: JoystickGroup);
     }
 
     private static InputAction AddAxisAction(InputActionMap map, string actionName, string positivePath, string negativePath)
@@ -271,14 +328,25 @@ public static class GameInput
         return action;
     }
 
-    private static float ReadAxis(string actionName)
+    private static float ReadAxis(string actionName, float deadZone = DeadZone)
     {
         InputAction action = GetAction(actionName);
         if (action == null || !action.enabled) return 0f;
 
         float value = action.ReadValue<float>();
-        if (Mathf.Abs(value) < DeadZone) return 0f;
-        return Mathf.Clamp(value, -1f, 1f);
+        return ApplyDeadZone(value, deadZone);
+    }
+
+    private static float ApplyDeadZone(float value, float deadZone)
+    {
+        float magnitude = Mathf.Abs(value);
+
+        deadZone = Mathf.Clamp(deadZone, 0f, 0.9f);
+        if (magnitude <= deadZone) return 0f;
+        if (deadZone <= 0f) return Mathf.Clamp(value, -1f, 1f);
+
+        float scaled = (magnitude - deadZone) / (1f - deadZone);
+        return Mathf.Clamp(Mathf.Sign(value) * scaled, -1f, 1f);
     }
 
     private static Vector2 ReadVector2(string actionName)

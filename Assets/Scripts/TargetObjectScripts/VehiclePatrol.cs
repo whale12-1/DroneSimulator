@@ -6,202 +6,527 @@ public class VehiclePatrol : MonoBehaviour
     [SerializeField] private Transform[] waypoints;
     [SerializeField] private float speed = 12f;
 
-    [Header("Плавность движения (Новое)")]
+    [Header("Инерция и траектория")]
     [Tooltip("Время сглаживания при разгоне/торможении. Больше = тяжелее машина.")]
     [SerializeField] private float smoothTime = 0.6f;
-    [Tooltip("Максимальная скорость поворота в градусах в секунду.")]
+    [Tooltip("Максимальное ускорение, м/с².")]
+    [SerializeField] private float acceleration = 3.5f;
+    [Tooltip("Максимальное замедление (торможение), м/с².")]
+    [SerializeField] private float brakeDeceleration = 6f;
+    [Tooltip("Максимальная скорость поворота корпуса в градусах в секунду.")]
     [SerializeField] private float maxRotationSpeed = 45f;
     [Tooltip("За сколько метров до точки машина начнет поворачивать к следующей.")]
     [SerializeField] private float lookAheadDistance = 15f;
+    [Tooltip("Угол излома маршрута, с которого начинаем сбрасывать скорость.")]
+    [SerializeField] private float cornerSlowdownAngle = 25f;
+    [Tooltip("Угол излома маршрута, при котором скорость падает до минимальной.")]
+    [SerializeField] private float cornerFullSlowdownAngle = 90f;
+    [Tooltip("Минимальная скорость прохождения крутого поворота, м/с.")]
+    [SerializeField] private float minCornerSpeed = 5f;
+    [Tooltip("Угол до цели, после которого машина перестаёт разгоняться и доворачивает.")]
+    [SerializeField] private float alignmentSlowdownAngle = 45f;
+    [Tooltip("Угол до цели, при котором машина полностью останавливается и доворачивает на месте.")]
+    [SerializeField] private float alignmentStopAngle = 100f;
+    [Tooltip("Базовый радиус переключения на следующую точку маршрута, м.")]
+    [SerializeField] private float waypointSwitchRadius = 4f;
+    [Tooltip("Прибавка к радиусу переключения за скорость (0.25 = +5 м при 20 м/с). Больше = плавнее срез углов.")]
+    [SerializeField] private float waypointSwitchSpeedFactor = 0.25f;
+    [Tooltip("Радиус прибытия в последнюю точку маршрута, м.")]
+    [SerializeField] private float arriveRadius = 2.5f;
 
     [Header("Привязка к Земле и Подвеска")]
     [SerializeField] private LayerMask groundLayer;
-    [SerializeField] private float heightOffset = 0.2f;
+    [Tooltip("Дополнительный клиренс поверх реальной геометрии колёс, м.")]
+    [SerializeField] private float heightOffset = 0.05f;
+    [Tooltip("Дальность луча вниз. Должна быть больше клиренса + перепада рельефа.")]
     [SerializeField] private float raycastDistance = 15f;
+    [Tooltip("С какой высоты над корпусом начинать замер земли, м.")]
+    [SerializeField] private float probeStartHeight = 5f;
+    [Tooltip("Резервное смещение точек замера вперёд/назад, если геометрия колёс недоступна.")]
     [SerializeField] private float frontRearOffset = 2.5f;
+    [Tooltip("Скорость сглаживания высоты и наклона корпуса.")]
     [SerializeField] private float suspensionSmoothness = 6f;
+    [Tooltip("Считать клиренс и точки замера по реальной геометрии колёс (WheelRotator).")]
+    [SerializeField] private bool useWheelGeometry = true;
+
+    [Header("Эффект веса (крен и приседание)")]
+    [Tooltip("Максимальный крен корпуса в повороте, градусы.")]
+    [SerializeField] private float bodyRollAngle = 2.5f;
+    [Tooltip("Максимальный клевок/приседание при разгоне-торможении, градусы.")]
+    [SerializeField] private float bodyPitchAngle = 1.8f;
+    [Tooltip("Скорость сглаживания крена/приседания.")]
+    [SerializeField] private float bodyTiltSmoothness = 4f;
+
+    [Header("Руль")]
+    [Tooltip("Угол до цели, при котором передние колёса выкручиваются полностью.")]
+    [SerializeField] private float steerFullLockAngle = 25f;
+    [Tooltip("Скорость реакции руля (1/с).")]
+    [SerializeField] private float steerResponse = 3f;
 
     [Header("Конец маршрута")]
     [SerializeField] private bool stopAtLastWaypoint = true;
-    public bool IsFinished { get; private set; } = false;
 
-    private int currentWaypointIndex = 0;
+    public bool IsFinished { get; private set; }
+
     private Rigidbody rb;
-    
-    // Внутренняя переменная для SmoothDamp
-    private Vector3 currentVelocity = Vector3.zero;
+    private WheelRotator wheelRotator;
+
+    private int currentWaypointIndex;
+    private float currentSpeed;
+    private float smoothedTargetSpeed;
+    private float targetSpeedVelocity;
+    private float steering;
+    private float currentAcceleration;
+    private float smoothedRoll;
+    private float smoothedPitch;
+    private Quaternion smoothedTilt = Quaternion.identity;
+
+    private bool geometryInitialized;
+    private bool geometryValid;
+    private float groundClearance = 0.5f;
+    private float frontProbeOffset = 2.5f;
+    private float rearProbeOffset = -2.5f;
+    private float probeHalfWidth = 1.5f;
+
+    private struct GroundSample
+    {
+        public bool valid;
+        public float height;
+        public Vector3 normal;
+    }
 
     private void Awake()
     {
         rb = GetComponent<Rigidbody>();
+        wheelRotator = GetComponent<WheelRotator>();
+    }
+
+    private void Start()
+    {
+        EnsureGeometry();
     }
 
     private void OnEnable()
     {
         if (rb != null) rb.isKinematic = true;
-        currentVelocity = Vector3.zero; // Сбрасываем скорость при включении
+        currentSpeed = 0f;
+        smoothedTargetSpeed = 0f;
+        targetSpeedVelocity = 0f;
+        steering = 0f;
+        currentAcceleration = 0f;
     }
 
     private void OnDisable()
     {
-        if (rb != null)
+        currentSpeed = 0f;
+        smoothedTargetSpeed = 0f;
+        targetSpeedVelocity = 0f;
+        steering = 0f;
+        currentAcceleration = 0f;
+
+        if (wheelRotator != null)
         {
-            if (!rb.isKinematic)
-            {
-                rb.linearVelocity = Vector3.zero;
-                rb.angularVelocity = Vector3.zero;
-            }
-            rb.isKinematic = true;
+            wheelRotator.SetGroundSpeed(0f);
+            wheelRotator.SetSteering(0f);
         }
+
+        if (rb != null) rb.isKinematic = true;
     }
 
     private void FixedUpdate()
     {
-        if (waypoints == null || waypoints.Length == 0) return;
+        if (IsFinished || waypoints == null || waypoints.Length == 0) return;
 
-        MoveToWaypoint();
-        AlignToTerrainTwoPoints();
-    }
+        float dt = Time.fixedDeltaTime;
+        if (dt <= 0f) return;
 
-    private void MoveToWaypoint()
-    {
+        if (!geometryInitialized) EnsureGeometry();
+
         Transform target = waypoints[currentWaypointIndex];
-        Vector3 targetPos = new Vector3(target.position.x, transform.position.y, target.position.z);
-
-        // --- ЛОГИКА LOOK-AHEAD (Взгляд вперед) ---
-        Vector3 nextTargetPos = waypoints[(currentWaypointIndex + 1) % waypoints.Length].position;
-        Vector3 dirToTarget = (targetPos - transform.position).normalized;
-        Vector3 dirToNext = (nextTargetPos - target.position).normalized;
-        
-        float distanceToTarget = Vector3.Distance(transform.position, targetPos);
-        
-        // Если мы близко к текущей точке, начинаем плавно смотреть на следующую
-        Vector3 finalLookDirection = dirToTarget;
-        if (distanceToTarget < lookAheadDistance)
+        if (target == null)
         {
-            float blend = 1f - (distanceToTarget / lookAheadDistance);
-            finalLookDirection = Vector3.Slerp(dirToTarget, dirToNext, blend).normalized;
+            AdvanceWaypoint();
+            return;
         }
 
-        // --- ПЛАВНЫЙ ПОВОРОТ (Yaw) ---
-        if (finalLookDirection != Vector3.zero)
+        Vector3 position = transform.position;
+        Vector3 flatForward = transform.forward;
+        flatForward.y = 0f;
+        if (flatForward.sqrMagnitude < 0.0001f) flatForward = Vector3.forward;
+        flatForward.Normalize();
+
+        Vector3 toTarget = new Vector3(target.position.x - position.x, 0f, target.position.z - position.z);
+        float distanceToTarget = toTarget.magnitude;
+        Vector3 dirToTarget = distanceToTarget > 0.001f ? toTarget / distanceToTarget : flatForward;
+
+        bool lastWaypoint = currentWaypointIndex == waypoints.Length - 1;
+        bool stopHere = lastWaypoint && stopAtLastWaypoint;
+
+        // Радиус переключения растёт со скоростью: тяжёлая машина начинает
+        // поворот заранее и не «клюёт» в точку маршрута.
+        float switchRadius = stopHere
+            ? Mathf.Max(0.5f, arriveRadius)
+            : Mathf.Max(arriveRadius, waypointSwitchRadius + currentSpeed * waypointSwitchSpeedFactor);
+
+        // На последней точке look-ahead не нужен: иначе взгляд уводится на первую точку зацикленного маршрута.
+        Vector3 desiredDir = stopHere
+            ? dirToTarget
+            : ComputeDesiredDirection(target, dirToTarget, distanceToTarget, switchRadius);
+
+        float angleToTarget = Vector3.Angle(flatForward, desiredDir);
+        float signedAngle = Vector3.SignedAngle(flatForward, desiredDir, Vector3.up);
+        float cornerAngle = ComputeCornerAngle();
+
+        float targetSpeed = ComputeTargetSpeed(distanceToTarget, angleToTarget, cornerAngle, stopHere);
+        UpdateSpeed(targetSpeed, dt);
+
+        float steerTarget = steerFullLockAngle > 0.01f
+            ? Mathf.Clamp(signedAngle / steerFullLockAngle, -1f, 1f)
+            : 0f;
+        steering = Mathf.MoveTowards(steering, steerTarget, Mathf.Max(0.1f, steerResponse) * dt);
+
+        GroundSample ground = SampleGround();
+        ApplyHullRotation(desiredDir, ground, steering, dt);
+        ApplyMotion(ground, dt);
+
+        if (wheelRotator != null)
         {
-            Quaternion targetRotation = Quaternion.LookRotation(finalLookDirection, transform.up);
-            // RotateTowards ограничивает скорость поворота
-            transform.rotation = Quaternion.RotateTowards(
-                transform.rotation, 
-                targetRotation, 
-                maxRotationSpeed * Time.fixedDeltaTime
-            );
+            wheelRotator.SetGroundSpeed(currentSpeed);
+            wheelRotator.SetSteering(steering);
         }
 
-        // --- ПЛАВНОЕ ДВИЖЕНИЕ (SmoothDamp) ---
-        // Вместо резкого MoveTowards используем SmoothDamp
-        transform.position = Vector3.SmoothDamp(
-            transform.position, 
-            targetPos, 
-            ref currentVelocity, 
-            smoothTime, 
-            speed * 1.5f, // Максимальная скорость (чуть больше базовой для запаса)
-            Time.fixedDeltaTime
-        );
+        float remainingDistance = Vector3.Distance(
+            new Vector3(transform.position.x, 0f, transform.position.z),
+            new Vector3(target.position.x, 0f, target.position.z));
 
-        // --- ПЕРЕКЛЮЧЕНИЕ ВЕЙПОИНТОВ ---
-        if (distanceToTarget < 2.5f)
+        bool arrived = remainingDistance <= switchRadius;
+        bool stalledAtFinish = stopHere && currentSpeed < 0.25f && remainingDistance <= switchRadius + 3f;
+
+        if (arrived || stalledAtFinish) AdvanceWaypoint();
+    }
+
+    private Vector3 ComputeDesiredDirection(Transform target, Vector3 dirToTarget, float distanceToTarget, float switchRadius)
+    {
+        if (waypoints.Length < 2) return dirToTarget;
+
+        Transform next = waypoints[(currentWaypointIndex + 1) % waypoints.Length];
+        if (next == null) return dirToTarget;
+
+        Vector3 toNext = new Vector3(next.position.x - target.position.x, 0f, next.position.z - target.position.z);
+        if (toNext.sqrMagnitude < 0.001f) return dirToTarget;
+
+        Vector3 dirToNext = toNext.normalized;
+
+        // Между радиусом переключения и lookAhead плавно уводим взгляд на следующий сегмент.
+        float blendStart = Mathf.Max(0.01f, switchRadius);
+        float lookAhead = Mathf.Max(blendStart + 0.01f, lookAheadDistance);
+        if (distanceToTarget >= lookAhead) return dirToTarget;
+
+        float blend = Mathf.Clamp01((lookAhead - distanceToTarget) / (lookAhead - blendStart));
+        Vector3 blended = Vector3.Slerp(dirToTarget, dirToNext, blend);
+        blended.y = 0f;
+        return blended.sqrMagnitude > 0.0001f ? blended.normalized : dirToTarget;
+    }
+
+    private float ComputeCornerAngle()
+    {
+        if (waypoints.Length < 3) return 0f;
+
+        Transform previous = waypoints[(currentWaypointIndex - 1 + waypoints.Length) % waypoints.Length];
+        Transform current = waypoints[currentWaypointIndex];
+        Transform next = waypoints[(currentWaypointIndex + 1) % waypoints.Length];
+        if (previous == null || current == null || next == null) return 0f;
+
+        Vector3 incoming = current.position - previous.position;
+        incoming.y = 0f;
+        Vector3 outgoing = next.position - current.position;
+        outgoing.y = 0f;
+
+        if (incoming.sqrMagnitude < 0.01f || outgoing.sqrMagnitude < 0.01f) return 0f;
+        return Vector3.Angle(incoming, outgoing);
+    }
+
+    private float ComputeTargetSpeed(float distanceToTarget, float angleToTarget, float cornerAngle, bool stopHere)
+    {
+        float fullAngle = Mathf.Max(cornerSlowdownAngle + 1f, cornerFullSlowdownAngle);
+        float cornerSpeed = Mathf.Lerp(speed, minCornerSpeed, Mathf.InverseLerp(cornerSlowdownAngle, fullAngle, cornerAngle));
+
+        // Тормозной профиль до поворота: v = sqrt(v_поворота² + 2*a*s).
+        float brakingLimit = Mathf.Sqrt(cornerSpeed * cornerSpeed + 2f * brakeDeceleration * Mathf.Max(0f, distanceToTarget));
+
+        // Пока корпус не довернул на цель — не разгоняемся (тяжёлая машина доворачивает на месте).
+        float alignmentLimit = Mathf.Lerp(speed, 0f, Mathf.InverseLerp(alignmentSlowdownAngle, Mathf.Max(alignmentSlowdownAngle + 1f, alignmentStopAngle), angleToTarget));
+
+        float result = Mathf.Min(speed, Mathf.Min(brakingLimit, alignmentLimit));
+
+        if (stopHere)
         {
-            if (currentWaypointIndex == waypoints.Length - 1 && stopAtLastWaypoint)
-            {
-                IsFinished = true;
-                this.enabled = false;
-                Debug.Log($"[{gameObject.name}] Прибыл в конечную точку и остановился.");
-            }
-            else
-            {
-                currentWaypointIndex = (currentWaypointIndex + 1) % waypoints.Length;
-                
-                // ВАЖНО: Сбрасываем накопленную скорость, чтобы на резком повороте машину не занесло
-                currentVelocity = Vector3.zero; 
-            }
+            float finishRadius = Mathf.Max(0.5f, arriveRadius);
+            float stopLimit = Mathf.Sqrt(2f * brakeDeceleration * Mathf.Max(0f, distanceToTarget - finishRadius));
+            result = Mathf.Min(result, stopLimit);
+        }
+
+        return Mathf.Max(0f, result);
+    }
+
+    private void UpdateSpeed(float targetSpeed, float dt)
+    {
+        smoothedTargetSpeed = Mathf.SmoothDamp(
+            smoothedTargetSpeed,
+            targetSpeed,
+            ref targetSpeedVelocity,
+            Mathf.Max(0.01f, smoothTime),
+            Mathf.Infinity,
+            dt);
+
+        float previousSpeed = currentSpeed;
+        float rate = smoothedTargetSpeed > currentSpeed ? acceleration : brakeDeceleration;
+        currentSpeed = Mathf.MoveTowards(currentSpeed, smoothedTargetSpeed, Mathf.Max(0.01f, rate) * dt);
+        currentAcceleration = dt > 0f ? (currentSpeed - previousSpeed) / dt : 0f;
+    }
+
+    private GroundSample SampleGround()
+    {
+        GroundSample sample = new GroundSample();
+        sample.valid = false;
+        sample.normal = Vector3.up;
+        sample.height = transform.position.y;
+
+        Vector3 flatForward = transform.forward;
+        flatForward.y = 0f;
+        if (flatForward.sqrMagnitude < 0.0001f) flatForward = Vector3.forward;
+        flatForward.Normalize();
+
+        Vector3 right = Vector3.Cross(Vector3.up, flatForward).normalized;
+        float front = geometryValid ? frontProbeOffset : frontRearOffset;
+        float rear = geometryValid ? rearProbeOffset : -frontRearOffset;
+        float half = geometryValid ? probeHalfWidth : Mathf.Max(0.5f, frontRearOffset * 0.6f);
+        float startY = transform.position.y + probeStartHeight;
+
+        Vector3 center = transform.position;
+        center.y = 0f;
+
+        int hits = 0;
+        float sumHeight = 0f;
+        Vector3 sumNormal = Vector3.zero;
+
+        AccumulateProbe(center + flatForward * front, right, half, startY, ref hits, ref sumHeight, ref sumNormal);
+        AccumulateProbe(center + flatForward * rear, right, half, startY, ref hits, ref sumHeight, ref sumNormal);
+
+        if (hits > 0)
+        {
+            sample.valid = true;
+            sample.height = sumHeight / hits;
+            Vector3 normal = sumNormal.sqrMagnitude > 0.0001f ? sumNormal.normalized : Vector3.up;
+            if (normal.y < 0.2f) normal = Vector3.up;
+            sample.normal = normal;
+        }
+
+        return sample;
+    }
+
+    // Один «угол» машины: два луча (левый и правый борт) в передней или задней точке.
+    private void AccumulateProbe(Vector3 centerLine, Vector3 right, float half, float startY, ref int hits, ref float sumHeight, ref Vector3 sumNormal)
+    {
+        for (int side = -1; side <= 1; side += 2)
+        {
+            Vector3 point = centerLine + right * (half * side);
+            Ray ray = new Ray(new Vector3(point.x, startY, point.z), Vector3.down);
+            RaycastHit hit;
+            if (!Physics.Raycast(ray, out hit, raycastDistance, groundLayer, QueryTriggerInteraction.Ignore)) continue;
+
+            hits++;
+            sumHeight += hit.point.y;
+            sumNormal += hit.normal;
         }
     }
 
-    private void AlignToTerrainTwoPoints()
+    private void ApplyHullRotation(Vector3 desiredDir, GroundSample ground, float steerNormalized, float dt)
     {
-        Vector3 frontOrigin = transform.position + transform.forward * frontRearOffset + Vector3.up * 3f;
-        Vector3 rearOrigin = transform.position - transform.forward * frontRearOffset + Vector3.up * 3f;
+        // --- Yaw: точный и быстрый, ограничен только maxRotationSpeed ---
+        Vector3 flatForward = transform.forward;
+        flatForward.y = 0f;
+        Quaternion currentYaw = flatForward.sqrMagnitude > 0.0001f
+            ? Quaternion.LookRotation(flatForward.normalized, Vector3.up)
+            : Quaternion.Euler(0f, transform.eulerAngles.y, 0f);
 
-        bool hitFront = Physics.Raycast(frontOrigin, Vector3.down, out RaycastHit frontHit, raycastDistance, groundLayer);
-        bool hitRear = Physics.Raycast(rearOrigin, Vector3.down, out RaycastHit rearHit, raycastDistance, groundLayer);
+        Quaternion desiredYaw = Quaternion.LookRotation(desiredDir, Vector3.up);
+        Quaternion newYaw = Quaternion.RotateTowards(currentYaw, desiredYaw, maxRotationSpeed * dt);
 
-        if (hitFront && hitRear)
+        // --- Наклон по рельефу: медленный, со сглаживанием (подвеска) ---
+        // Сглаживаем только локальную поправку наклона, иначе страдает скорость разворота корпуса.
+        Vector3 up = ground.valid ? ground.normal : Vector3.up;
+        Vector3 forward = newYaw * Vector3.forward;
+        Vector3 forwardOnGround = Vector3.ProjectOnPlane(forward, up);
+        if (forwardOnGround.sqrMagnitude < 0.0001f) forwardOnGround = forward;
+
+        Quaternion groundRotation = Quaternion.LookRotation(forwardOnGround.normalized, up);
+        Quaternion terrainTilt = groundRotation * Quaternion.Inverse(newYaw);
+
+        smoothedTilt = Quaternion.Slerp(smoothedTilt, terrainTilt, Mathf.Clamp01(dt * suspensionSmoothness));
+
+        // --- Эффект веса: крен наружу в повороте и клевок/приседание по ускорению ---
+        float speedFactor = speed > 0.01f ? Mathf.Clamp01(currentSpeed / speed) : 0f;
+        float rollTarget = steerNormalized * bodyRollAngle * speedFactor;
+        float accelNorm = Mathf.Clamp(currentAcceleration / Mathf.Max(0.01f, brakeDeceleration), -1f, 1f);
+        float pitchTarget = -accelNorm * bodyPitchAngle;
+
+        smoothedRoll = Mathf.Lerp(smoothedRoll, rollTarget, Mathf.Clamp01(dt * bodyTiltSmoothness));
+        smoothedPitch = Mathf.Lerp(smoothedPitch, pitchTarget, Mathf.Clamp01(dt * bodyTiltSmoothness));
+
+        transform.rotation = newYaw * smoothedTilt * Quaternion.Euler(smoothedPitch, 0f, smoothedRoll);
+    }
+
+    private void ApplyMotion(GroundSample ground, float dt)
+    {
+        Vector3 forward = transform.forward;
+        forward.y = 0f;
+        if (forward.sqrMagnitude < 0.0001f) forward = Vector3.forward;
+        forward.Normalize();
+
+        Vector3 position = transform.position + forward * (currentSpeed * dt);
+
+        if (ground.valid)
         {
-            // 1. Мягкое сглаживание высоты Y (подвеска)
-            float targetY = (frontHit.point.y + rearHit.point.y) * 0.5f + heightOffset;
-            float smoothY = Mathf.Lerp(transform.position.y, targetY, Time.fixedDeltaTime * suspensionSmoothness);
+            float targetY = ground.height + groundClearance;
+            position.y = Mathf.Lerp(position.y, targetY, Mathf.Clamp01(dt * suspensionSmoothness));
+        }
 
-            Vector3 newPos = transform.position;
-            newPos.y = smoothY;
-            transform.position = newPos;
+        transform.position = position;
+    }
 
-            // 2. Наклон кузова по рельефу (БЕЗ сброса поворота руля)
-            Vector3 surfaceNormal = (frontHit.normal + rearHit.normal).normalized;
-            
-            // Проектируем текущее направление "вперед" машины на плоскость земли
-            Vector3 forwardOnTerrain = Vector3.ProjectOnPlane(transform.forward, surfaceNormal).normalized;
+    private void EnsureGeometry()
+    {
+        geometryInitialized = true;
 
-            if (forwardOnTerrain != Vector3.zero)
+        float wheelClearance;
+        float front;
+        float rear;
+        float halfWidth;
+
+        if (useWheelGeometry && wheelRotator != null &&
+            wheelRotator.TryGetContactGeometry(out wheelClearance, out front, out rear, out halfWidth))
+        {
+            geometryValid = true;
+            groundClearance = wheelClearance + heightOffset;
+            frontProbeOffset = front;
+            rearProbeOffset = rear;
+            probeHalfWidth = Mathf.Max(0.3f, halfWidth);
+            return;
+        }
+
+        // Резерв: считаем клиренс по коллайдерам, если геометрия колёс недоступна.
+        geometryValid = false;
+        groundClearance = Mathf.Max(0.05f, heightOffset);
+        frontProbeOffset = frontRearOffset;
+        rearProbeOffset = -frontRearOffset;
+        probeHalfWidth = Mathf.Max(0.5f, frontRearOffset * 0.6f);
+
+        float lowest = float.MaxValue;
+        foreach (Collider collider in GetComponentsInChildren<Collider>())
+        {
+            if (collider == null || collider.isTrigger) continue;
+            Bounds bounds = collider.bounds;
+            Vector3 localBottom = transform.InverseTransformPoint(new Vector3(bounds.center.x, bounds.min.y, bounds.center.z));
+            lowest = Mathf.Min(lowest, localBottom.y);
+        }
+
+        if (lowest < float.MaxValue) groundClearance = Mathf.Max(0f, -lowest) + heightOffset;
+    }
+
+    private void AdvanceWaypoint()
+    {
+        if (currentWaypointIndex >= waypoints.Length - 1)
+        {
+            if (stopAtLastWaypoint)
             {
-                // Применяем наклон, сохраняя текущий поворот (Yaw)
-                Quaternion targetRotation = Quaternion.LookRotation(forwardOnTerrain, surfaceNormal);
-                transform.rotation = Quaternion.Slerp(transform.rotation, targetRotation, Time.fixedDeltaTime * suspensionSmoothness);
+                CompleteRoute();
+                return;
             }
+
+            currentWaypointIndex = 0;
+            return;
         }
-        else if (hitFront || hitRear)
+
+        currentWaypointIndex++;
+    }
+
+    private void CompleteRoute()
+    {
+        IsFinished = true;
+        currentSpeed = 0f;
+        smoothedTargetSpeed = 0f;
+        steering = 0f;
+
+        if (wheelRotator != null)
         {
-            RaycastHit activeHit = hitFront ? frontHit : rearHit;
-            float targetY = activeHit.point.y + heightOffset;
-            Vector3 newPos = transform.position;
-            newPos.y = Mathf.Lerp(transform.position.y, targetY, Time.fixedDeltaTime * suspensionSmoothness);
-            transform.position = newPos;
+            wheelRotator.SetGroundSpeed(0f);
+            wheelRotator.SetSteering(0f);
         }
+
+        Debug.Log($"[{gameObject.name}] Прибыл в конечную точку и остановился.");
+        this.enabled = false;
     }
 
     private void OnDrawGizmosSelected()
     {
-        if (waypoints == null || waypoints.Length < 2) return;
-
-        Gizmos.color = Color.yellow;
-        for (int i = 0; i < waypoints.Length; i++)
+        if (waypoints != null && waypoints.Length > 1)
         {
-            if (waypoints[i] == null) continue;
-            Vector3 current = waypoints[i].position;
-            Vector3 next = waypoints[(i + 1) % waypoints.Length].position;
-            Gizmos.DrawSphere(current, 0.8f);
-            Gizmos.DrawLine(current, next);
+            Gizmos.color = Color.yellow;
+            for (int i = 0; i < waypoints.Length; i++)
+            {
+                if (waypoints[i] == null) continue;
+                Vector3 current = waypoints[i].position;
+                Vector3 next = waypoints[(i + 1) % waypoints.Length].position;
+                Gizmos.DrawSphere(current, 0.8f);
+                Gizmos.DrawLine(current, next);
+            }
         }
 
+        float front = geometryValid ? frontProbeOffset : frontRearOffset;
+        float rear = geometryValid ? rearProbeOffset : -frontRearOffset;
+        float half = geometryValid ? probeHalfWidth : Mathf.Max(0.5f, frontRearOffset * 0.6f);
+
+        Vector3 flatForward = transform.forward;
+        flatForward.y = 0f;
+        if (flatForward.sqrMagnitude < 0.0001f) flatForward = Vector3.forward;
+        flatForward.Normalize();
+        Vector3 right = Vector3.Cross(Vector3.up, flatForward).normalized;
+        Vector3 basePos = transform.position + Vector3.up * probeStartHeight;
+
         Gizmos.color = Color.cyan;
-        Vector3 frontOrigin = transform.position + transform.forward * frontRearOffset + Vector3.up * 3f;
-        Vector3 rearOrigin = transform.position - transform.forward * frontRearOffset + Vector3.up * 3f;
-        Gizmos.DrawRay(frontOrigin, Vector3.down * raycastDistance);
-        Gizmos.DrawRay(rearOrigin, Vector3.down * raycastDistance);
+        Vector3[] probes = new Vector3[]
+        {
+            basePos + flatForward * front + right * half,
+            basePos + flatForward * front - right * half,
+            basePos + flatForward * rear + right * half,
+            basePos + flatForward * rear - right * half
+        };
+
+        for (int i = 0; i < probes.Length; i++)
+        {
+            Gizmos.DrawRay(probes[i], Vector3.down * raycastDistance);
+        }
     }
 
     public void StartRetreat(float retreatSpeed)
     {
-        if (IsFinished)
-        {
-            System.Array.Reverse(waypoints);
-            speed = retreatSpeed;
-            currentWaypointIndex = 1;
-            stopAtLastWaypoint = false;
-            IsFinished = false;
-            
-            // Сбрасываем скорость при развороте
-            currentVelocity = Vector3.zero; 
-            
-            this.enabled = true;
-            Debug.Log($"[{gameObject.name}] НАЧИНАЕТ ОТСТУПЛЕНИЕ!");
-        }
+        if (!IsFinished) return;
+        if (waypoints == null || waypoints.Length < 2) return;
+
+        System.Array.Reverse(waypoints);
+        speed = Mathf.Max(0.1f, retreatSpeed);
+        currentWaypointIndex = 1;
+        stopAtLastWaypoint = false;
+        IsFinished = false;
+
+        currentSpeed = 0f;
+        smoothedTargetSpeed = 0f;
+        targetSpeedVelocity = 0f;
+        steering = 0f;
+        currentAcceleration = 0f;
+
+        this.enabled = true;
+        Debug.Log($"[{gameObject.name}] НАЧИНАЕТ ОТСТУПЛЕНИЕ!");
     }
 }

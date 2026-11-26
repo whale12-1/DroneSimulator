@@ -37,6 +37,15 @@ public static class InputMapValidator
         errors += CheckButton(map, GameInput.HoverToggle, GameInput.HoverTogglePath);
         errors += CheckButton(map, GameInput.AngleToggle, GameInput.AngleTogglePath);
         errors += CheckButton(map, GameInput.GimbalReset, GameInput.GimbalResetPath);
+        errors += CheckDeviceBinding(map, GameInput.Throttle, GameInput.ThrottleGamepadPath);
+        errors += CheckDeviceBinding(map, GameInput.Throttle, GameInput.ThrottleJoystickPath);
+        errors += CheckDeviceBinding(map, GameInput.Yaw, GameInput.YawGamepadPath);
+        errors += CheckDeviceBinding(map, GameInput.Yaw, GameInput.YawJoystickPath);
+        errors += CheckDeviceBinding(map, GameInput.Pitch, GameInput.PitchGamepadPath);
+        errors += CheckDeviceBinding(map, GameInput.Pitch, GameInput.PitchJoystickPath);
+        errors += CheckDeviceBinding(map, GameInput.Roll, GameInput.RollGamepadPath);
+        errors += CheckDeviceBinding(map, GameInput.Roll, GameInput.RollJoystickPath);
+        errors += CheckDeviceBinding(map, GameInput.MotorStart, GameInput.MotorStartGamepadPath);
         errors += CheckRuntimeMap();
         errors += CheckOverrideRoundTrip();
         errors += CheckKeyPathOverride();
@@ -91,6 +100,21 @@ public static class InputMapValidator
         int errors = 0;
         errors += Compare(actionName, "button", action.bindings[0], expectedPath);
         return errors;
+    }
+
+    // Привязки геймпада/джойстика живут в конце списка действия, поэтому ищем их по пути,
+    // а не по индексу: клавиатурные индексы (1/2) менять нельзя — на них завязан RebindService.
+    private static int CheckDeviceBinding(InputActionMap map, string actionName, string expectedPath)
+    {
+        InputAction action = map.FindAction(actionName, false);
+        if (action == null) return Report($"в карте нет действия '{actionName}'");
+
+        for (int i = 0; i < action.bindings.Count; i++)
+        {
+            if (action.bindings[i].path == expectedPath) return 0;
+        }
+
+        return Report($"'{actionName}': нет привязки устройства {expectedPath}.");
     }
 
     private static int Compare(string actionName, string partName, InputBinding binding, string expectedPath)

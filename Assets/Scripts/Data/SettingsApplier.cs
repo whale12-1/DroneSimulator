@@ -6,6 +6,12 @@ public static class SettingsApplier
 {
     public static readonly string[] WindowModeLabels = { "Полный экран", "Без рамки", "Окно" };
 
+    // Индексы совпадают с ControlSettings.inputDeviceMode и DroneFlightController.
+    public static readonly string[] InputDeviceLabels = { "Клавиатура", "Клавиатура + Мышь", "Геймпад / Джойстик" };
+
+    // Индексы совпадают с ControlSettings.flightMode и DroneFlightController.
+    public static readonly string[] FlightModeLabels = { "Симулятор", "Аркада" };
+
     private static int lastWindowMode = int.MinValue;
     private static int lastResolutionWidth = int.MinValue;
     private static int lastResolutionHeight = int.MinValue;

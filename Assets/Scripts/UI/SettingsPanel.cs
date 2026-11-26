@@ -314,8 +314,15 @@ public class SettingsPanel : UIScreen
 
         return new List<SettingDescriptor>
         {
+            MakeDropdown("droneInput", "Устройство ввода (дрон)", SettingsApplier.InputDeviceLabels,
+                () => Mathf.Clamp(c.inputDeviceMode, 0, SettingsApplier.InputDeviceLabels.Length - 1),
+                v => c.inputDeviceMode = Mathf.Clamp(v, 0, SettingsApplier.InputDeviceLabels.Length - 1)),
+            MakeDropdown("flightMode", "Режим полёта", SettingsApplier.FlightModeLabels,
+                () => Mathf.Clamp(c.flightMode, 0, SettingsApplier.FlightModeLabels.Length - 1),
+                v => c.flightMode = Mathf.Clamp(v, 0, SettingsApplier.FlightModeLabels.Length - 1)),
             MakeSlider("fpsSens", "Чувствительность мыши (FPS)", 0.1f, 3f, false, "F2", () => c.fpsMouseSensitivity, v => c.fpsMouseSensitivity = v),
             MakeToggle("fpsInvertY", "Инверсия Y (FPS)", () => c.fpsInvertY, v => c.fpsInvertY = v),
+            MakeSlider("droneSens", "Чувствительность мыши (дрон)", 0.1f, 5f, false, "F2", () => c.droneMouseSensitivity, v => c.droneMouseSensitivity = v),
             MakeToggle("droneInvertY", "Инверсия Y (дрон)", () => c.droneInvertY, v => c.droneInvertY = v),
             MakeToggle("gimbalInvertY", "Инверсия Y (гимбал)", () => c.gimbalInvertY, v => c.gimbalInvertY = v),
             MakeSlider("stickSpeed", "Скорость стика", 2f, 8f, false, "F1", () => c.droneStickSpeed, v => c.droneStickSpeed = v),

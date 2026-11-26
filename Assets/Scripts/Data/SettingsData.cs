@@ -76,6 +76,13 @@ namespace DroneSimulator.Settings
     [System.Serializable]
     public class ControlSettings
     {
+        // Устройство управления дроном: 0 — клавиатура, 1 — клавиатура + мышь, 2 — геймпад/джойстик.
+        // Значения индексов совпадают с DroneFlightController (InputDeviceKeyboard/...).
+        public int inputDeviceMode = 0;
+
+        // Режим полёта: 0 — симулятор (Acro), 1 — аркада (помощь пилоту).
+        public int flightMode = 0;
+
         public float fpsMouseSensitivity = 1f;
         public float droneMouseSensitivity = 1f;
         public bool fpsInvertY = false;
@@ -123,10 +130,10 @@ namespace DroneSimulator.Settings
     [System.Serializable]
     public class SettingsData
     {
-        // Должно совпадать с SettingsService.SchemaVersion (4). Раньше здесь стояло 2,
+        // Должно совпадать с SettingsService.SchemaVersion (5). Раньше здесь стояло 2,
         // из-за чего свежесозданный объект считался "старым" и проходил миграцию,
         // перезаписывавшую выбранный пользователем windowMode из legacy-поля fullscreen.
-        public int version = 4;
+        public int version = 5;
         public GraphicsSettings graphics = new GraphicsSettings();
         public AudioSettings audio = new AudioSettings();
         public ControlSettings controls = new ControlSettings();

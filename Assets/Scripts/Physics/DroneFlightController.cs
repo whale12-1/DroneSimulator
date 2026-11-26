@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 public enum DroneType
 {
@@ -10,6 +11,15 @@ public enum DroneType
 [RequireComponent(typeof(DroneMotors))]
 public class DroneFlightController : MonoBehaviour
 {
+    // Индексы совпадают с ControlSettings.inputDeviceMode.
+    public const int InputDeviceKeyboard = 0;
+    public const int InputDeviceKeyboardMouse = 1;
+    public const int InputDeviceGamepad = 2;
+
+    // Индексы совпадают с ControlSettings.flightMode.
+    public const int FlightModeSimulator = 0;
+    public const int FlightModeArcade = 1;
+
     private Rigidbody rb;
     private DroneMotors motors;
     private EWReceiver ewReceiver;
@@ -42,17 +52,47 @@ public class DroneFlightController : MonoBehaviour
     [Header("Газ")]
     [SerializeField] private float throttleSpeed = 1.8f;
 
-    [Header("Управление Мышью")]
-    [SerializeField] private bool useMouseControl = false;
-    [Tooltip("Чувствительность мыши. 2-5 - оптимально.")]
-    [SerializeField] private float mouseSensitivity = 3.0f;
-    [SerializeField] private KeyCode unlockCursorKey = KeyCode.Escape;
+    [Header("Аркадная помощь пилоту (только StrikeFPV, режим «Аркада»)")]
+    [Tooltip("Предел наклона в аркаде (градусы). В симуляторе используется maxAngle префаба.")]
+    [SerializeField] private float arcadeMaxTilt = 35f;
+    [Tooltip("Скорость авто-выравнивания горизонта при отпущенных стиках.")]
+    [SerializeField] private float arcadeLevelResponse = 4f;
+    [Tooltip("Крен координированного поворота: A/D подмешивают крен в ту же сторону (градусы).")]
+    [SerializeField] private float arcadeYawBank = 12f;
+    [Tooltip("Зона нейтрального газа: |ось газа| ниже этого значения считается отпущенным газом.")]
+    [SerializeField] private float arcadeHoverBand = 0.06f;
+    [Tooltip("Лимит компенсации просадки высоты в поворотах (1 / cos(tilt)).")]
+    [SerializeField] private float arcadeTiltCompLimit = 1.5f;
+    [Tooltip("Торможение по горизонтали при авто-висении (м/с²).")]
+    [SerializeField] private float arcadeHoverBrake = 2.5f;
+
+    [Header("Управление Мышью (устройство «Клавиатура + Мышь»)")]
+    [Tooltip("Acro: доля угловой скорости за один физический шаг на пиксель (умножается на чувствительность).")]
+    [SerializeField] private float mouseRateGain = 0.03f;
+    [Tooltip("Angle/Аркада: доля наклона на пиксель (умножается на чувствительность). ~200 px на полный наклон.")]
+    [SerializeField] private float mouseAttitudeGain = 0.003f;
+    [Tooltip("Пауза без движения мыши, после которой наклон плавно возвращается к нулю (Аркада).")]
+    [SerializeField] private float mouseIdleReturnDelay = 0.35f;
+    [Tooltip("Скорость возврата наклона к нулю после паузы без движения (единиц/с).")]
+    [SerializeField] private float mouseReturnSpeed = 2.5f;
 
     private float stickSpeed = 4f;
     private float centeringSpeed = 8f;
     private float throttleRate = 1.8f;
     private int throttleMode = 1;
     private bool invertPitch;
+
+    // Настройки, читаемые каждый кадр (меняются в SettingsPanel на лету).
+    private int inputDeviceMode = InputDeviceKeyboard;
+    private int flightMode = FlightModeSimulator;
+    private float deadZone;
+    private float mouseSensitivity = 1f;
+
+    // Мышь: attitude-команда (Аркада) и накопленная rate-команда (Симулятор).
+    private Vector2 mouseAttitude;
+    private Vector2 mouseRateCommand;
+    private float lastMouseMoveTime = -100f;
+    private bool cursorWasLocked;
 
     [Header("Влияние РЭБ")]
     [SerializeField] private bool enableEWImpact = true;
@@ -64,6 +104,17 @@ public class DroneFlightController : MonoBehaviour
     private float targetRollInput;
     private float targetYawInput;
     private float throttleInput;
+
+    // Сырая ось газа (до кривой/сглаживания) — нужна аркаде, чтобы понять «газ отпущен».
+    private float throttleAxisInput;
+
+    /// <summary>Активна ли аркадная помощь (ударный борт, режим «Аркада», мотор заведён).</summary>
+    public bool ArcadeAssistActive => droneType == DroneType.StrikeFPV
+                                      && flightMode == FlightModeArcade
+                                      && isMotorStarted;
+
+    public int CurrentInputDeviceMode => inputDeviceMode;
+    public int CurrentFlightMode => flightMode;
 
     [Header("Арминг (Заведение мотора)")]
     public bool isMotorStarted = false;
@@ -78,6 +129,8 @@ public class DroneFlightController : MonoBehaviour
         ewReceiver = GetComponentInChildren<EWReceiver>();
         if (ewReceiver == null) ewReceiver = GetComponent<EWReceiver>();
 
+        // Настройки читаем до профиля: режим полёта определяет angleMode ударного борта.
+        RefreshInputSettings();
         ApplyDroneProfile();
     }
 
@@ -91,6 +144,7 @@ public class DroneFlightController : MonoBehaviour
     {
         if (droneType == DroneType.ReconDrop)
         {
+            // Разведчик всегда Angle+Hover: штатное стартовое зависание и плавное управление.
             angleMode = true;
             hoverMode = true;
             maxAngle = 50f;
@@ -101,7 +155,8 @@ public class DroneFlightController : MonoBehaviour
         }
         else // StrikeFPV
         {
-            angleMode = false;
+            // «Симулятор» — чистый Acro; «Аркада» — автовыравнивание (Angle), висение считает FixedUpdate.
+            angleMode = flightMode == FlightModeArcade;
             hoverMode = false;
             maxPitchRate = 220f;
             maxRollRate  = 220f;
@@ -112,11 +167,19 @@ public class DroneFlightController : MonoBehaviour
 
     private void Update()
     {
-        // Управление курсором (Esc - освободить, ЛКМ - захватить обратно)
-        if (Input.GetKeyDown(unlockCursorKey))
-            LockCursor(false);
-        else if (Input.GetMouseButtonDown(0) && Cursor.lockState == CursorLockMode.None)
+        // Курсор: ЛКМ при разблокированном курсоре возвращает захват (как раньше).
+        // Esc не трогаем: пауза и модалки миссии сами держат CursorLockMode.Confined,
+        // а в префабах unlockCursorKey был мёртвым (JoystickButton6, не Escape).
+        if (Cursor.lockState == CursorLockMode.None && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
             LockCursor(true);
+
+        // На паузе (timeScale 0) ввод не читаем: иначе после снятия паузы накопится рывок мыши.
+        if (Time.timeScale <= 0f)
+        {
+            mouseRateCommand = Vector2.zero;
+            cursorWasLocked = Cursor.lockState == CursorLockMode.Locked;
+            return;
+        }
 
         ReadInput();
     }
@@ -124,6 +187,7 @@ public class DroneFlightController : MonoBehaviour
     private void FixedUpdate()
     {
         ApplyAerodynamics();
+        ConsumeMouseRateCommand();
         ApplyThrustAndRotation();
     }
 
@@ -139,7 +203,8 @@ public class DroneFlightController : MonoBehaviour
 
         if (!isMotorStarted)
         {
-            if (Input.GetKeyDown(KeyCode.W))
+            // Арминг: W на клавиатуре или Start на геймпаде (действие MotorStart).
+            if (GameInput.MotorStartPressedThisFrame)
             {
                 isMotorStarted = true;
                 currentInvulnTimer = invulnerabilityTime;
@@ -156,6 +221,8 @@ public class DroneFlightController : MonoBehaviour
             targetPitchInput = Mathf.MoveTowards(targetPitchInput, 0f, Time.deltaTime * 8f);
             targetRollInput = Mathf.MoveTowards(targetRollInput, 0f, Time.deltaTime * 8f);
             targetYawInput = Mathf.MoveTowards(targetYawInput, 0f, Time.deltaTime * 8f);
+            mouseAttitude = Vector2.zero;
+            mouseRateCommand = Vector2.zero;
 
             if (droneType == DroneType.ReconDrop)
             {
@@ -166,69 +233,53 @@ public class DroneFlightController : MonoBehaviour
             return;
         }
 
-        if (droneType == DroneType.ReconDrop && Input.GetKeyDown(KeyCode.H))
+        if (droneType == DroneType.ReconDrop && GameInput.HoverTogglePressedThisFrame)
         {
             hoverMode = !hoverMode;
             if (hoverMode) angleMode = true;
         }
 
-        if (droneType == DroneType.ReconDrop && Input.GetKeyDown(KeyCode.M))
+        if (droneType == DroneType.ReconDrop && GameInput.AngleTogglePressedThisFrame)
         {
             angleMode = !angleMode;
             if (!angleMode) hoverMode = false;
         }
 
-        // --- УПРАВЛЕНИЕ МЫШЬЮ (Pitch и Roll) ---
-        if (useMouseControl && Cursor.lockState == CursorLockMode.Locked)
+        // Единая точка чтения осей: клавиатура, геймпад и джойстик приходят через GameInput.
+        // Мёртвая зона из настроек применяется здесь (InputSystem уже выбрал самый отклонённый контрол).
+        throttleAxisInput = GameInput.GetDeadZonedAxis(GameInput.Throttle, deadZone);
+        float yawAxis = GameInput.GetDeadZonedAxis(GameInput.Yaw, deadZone);
+        float pitchAxis = GameInput.GetDeadZonedAxis(GameInput.Pitch, deadZone);
+        float rollAxis = GameInput.GetDeadZonedAxis(GameInput.Roll, deadZone);
+
+        if (invertPitch) pitchAxis = -pitchAxis;
+
+        switch (inputDeviceMode)
         {
-            float mouseX = Input.GetAxis("Mouse X") * mouseSensitivity;
-            float mouseY = Input.GetAxis("Mouse Y") * mouseSensitivity;
+            case InputDeviceKeyboardMouse:
+                // W/S/A/D — газ и рыскание, мышь — крен и тангаж.
+                ReadKeyboardMouseInput(yawAxis);
+                break;
 
-            if (invertPitch) mouseY *= -1f;
+            case InputDeviceGamepad:
+                // Аналоговый стик без rate-разгона: ручка напрямую задаёт вход PID.
+                targetYawInput = yawAxis;
+                targetPitchInput = pitchAxis;
+                targetRollInput = rollAxis;
+                mouseAttitude = Vector2.zero;
+                mouseRateCommand = Vector2.zero;
+                break;
 
-            // Накапливаем положение стиков от мыши
-            targetRollInput = Mathf.Clamp(targetRollInput + mouseX, -1f, 1f);
-            targetPitchInput = Mathf.Clamp(targetPitchInput + mouseY, -1f, 1f);
-
-            // Плавный возврат в центр (как пружина на пульте), если мышь не двигается
-            if (Mathf.Abs(mouseX) < 0.01f) targetRollInput = Mathf.MoveTowards(targetRollInput, 0f, Time.deltaTime * centeringSpeed);
-            if (Mathf.Abs(mouseY) < 0.01f) targetPitchInput = Mathf.MoveTowards(targetPitchInput, 0f, Time.deltaTime * centeringSpeed);
-
-            // При управлении мышью A/D всё равно остаются рысканием.
-            UpdateStickRate(ref targetYawInput, Input.GetKey(KeyCode.D), Input.GetKey(KeyCode.A), Time.deltaTime);
-        }
-        else
-        {
-            // Если мышь отключена/разблокирована, работают стрелки
-            KeyCode pitchUpKey = KeyCode.UpArrow;
-            KeyCode pitchDownKey = KeyCode.DownArrow;
-
-            if (invertPitch)
-            {
-                pitchUpKey = KeyCode.DownArrow;
-                pitchDownKey = KeyCode.UpArrow;
-            }
-
-            // Явная раскладка: стрелки — Pitch/Roll, A/D — Yaw.
-            ApplyStickInput(
-                Input.GetKey(pitchUpKey),
-                Input.GetKey(pitchDownKey),
-                Input.GetKey(KeyCode.LeftArrow),
-                Input.GetKey(KeyCode.RightArrow),
-                Input.GetKey(KeyCode.A),
-                Input.GetKey(KeyCode.D),
-                Time.deltaTime);
+            default: // InputDeviceKeyboard
+                UpdateStickRate(ref targetYawInput, yawAxis, Time.deltaTime);
+                UpdateStickRate(ref targetPitchInput, pitchAxis, Time.deltaTime);
+                UpdateStickRate(ref targetRollInput, rollAxis, Time.deltaTime);
+                mouseAttitude = Vector2.zero;
+                mouseRateCommand = Vector2.zero;
+                break;
         }
 
-        if (!hoverMode)
-        {
-            if (Input.GetKey(KeyCode.W))
-                throttleInput = Mathf.MoveTowards(throttleInput, 1f, Time.deltaTime * throttleRate);
-            else if (Input.GetKey(KeyCode.S))
-                throttleInput = Mathf.MoveTowards(throttleInput, 0f, Time.deltaTime * throttleRate);
-            else if (throttleMode == 0)
-                throttleInput = Mathf.MoveTowards(throttleInput, 0.5f, Time.deltaTime * throttleRate);
-        }
+        ReadThrottle(Time.deltaTime);
 
         float jam = (enableEWImpact && ewReceiver != null) ? ewReceiver.jamIntensity : 0f;
         if (jam > 0f)
@@ -238,26 +289,122 @@ public class DroneFlightController : MonoBehaviour
             float driftRoll = (Mathf.PerlinNoise(0f, noiseTime) - 0.5f) * 0.6f * jam;
             float driftYaw = (Mathf.PerlinNoise(noiseTime, noiseTime) - 0.5f) * 0.8f * jam;
 
-            targetPitchInput = Mathf.Clamp(targetPitchInput + driftPitch * Time.deltaTime, -1f, 1f);
-            targetRollInput  = Mathf.Clamp(targetRollInput  + driftRoll  * Time.deltaTime, -1f, 1f);
-            targetYawInput   = Mathf.Clamp(targetYawInput   + driftYaw   * Time.deltaTime, -1f, 1f);
+            targetYawInput = Mathf.Clamp(targetYawInput + driftYaw * Time.deltaTime, -1f, 1f);
+
+            // В режиме «Acro + мышь» стик Pitch/Roll живёт один физический шаг,
+            // поэтому помеху добавляем в накопленную rate-команду, а не в целевое значение.
+            if (inputDeviceMode == InputDeviceKeyboardMouse && !angleMode)
+            {
+                mouseRateCommand += new Vector2(driftRoll, driftPitch) * Time.deltaTime;
+                mouseRateCommand = Vector2.ClampMagnitude(mouseRateCommand, 1f);
+            }
+            else
+            {
+                targetPitchInput = Mathf.Clamp(targetPitchInput + driftPitch * Time.deltaTime, -1f, 1f);
+                targetRollInput  = Mathf.Clamp(targetRollInput  + driftRoll  * Time.deltaTime, -1f, 1f);
+            }
         }
     }
 
-    // Единая точка раскладки: A/D — Yaw, стрелки — Pitch/Roll.
-    private void ApplyStickInput(bool pitchUp, bool pitchDown, bool rollLeft, bool rollRight, bool yawLeft, bool yawRight, float deltaTime)
+    private void UpdateStickRate(ref float value, float targetAxis, float deltaTime)
     {
-        UpdateStickRate(ref targetPitchInput, pitchUp, pitchDown, deltaTime);
-        UpdateStickRate(ref targetRollInput, rollRight, rollLeft, deltaTime);
-        UpdateStickRate(ref targetYawInput, yawRight, yawLeft, deltaTime);
-    }
-
-    private void UpdateStickRate(ref float value, bool positive, bool negative, float deltaTime)
-    {
-        if (positive ^ negative)
-            value = Mathf.MoveTowards(value, positive ? 1f : -1f, deltaTime * stickSpeed);
+        if (Mathf.Abs(targetAxis) > 0.01f)
+            value = Mathf.MoveTowards(value, Mathf.Clamp(targetAxis, -1f, 1f), deltaTime * stickSpeed);
         else
             value = Mathf.MoveTowards(value, 0f, deltaTime * centeringSpeed);
+    }
+
+    // Клавиатура/мышь: A/D (или левый стик) — рыскание, крен и тангаж — мышь.
+    private void ReadKeyboardMouseInput(float yawAxis)
+    {
+        UpdateStickRate(ref targetYawInput, yawAxis, Time.deltaTime);
+
+        if (Cursor.lockState != CursorLockMode.Locked)
+        {
+            // Курсор свободен (Alt+Tab, UI без паузы): не «залипаем» на последней команде.
+            mouseAttitude = Vector2.zero;
+            mouseRateCommand = Vector2.zero;
+            targetPitchInput = Mathf.MoveTowards(targetPitchInput, 0f, Time.deltaTime * centeringSpeed);
+            targetRollInput = Mathf.MoveTowards(targetRollInput, 0f, Time.deltaTime * centeringSpeed);
+            cursorWasLocked = false;
+            return;
+        }
+
+        // Первый кадр после захвата курсора пропускаем: delta содержит движение до захвата.
+        Vector2 delta = Vector2.zero;
+        if (Mouse.current != null && cursorWasLocked)
+            delta = Mouse.current.delta.ReadValue() * mouseSensitivity;
+
+        cursorWasLocked = true;
+
+        if (invertPitch) delta.y = -delta.y;
+
+        bool mouseMoving = delta.sqrMagnitude > 0.0001f;
+        if (mouseMoving) lastMouseMoveTime = Time.unscaledTime;
+
+        // Закон мыши выбирается по фактическому режиму стабилизации:
+        // Acro (angleMode = false) — rate-command, Angle (angleMode = true) — attitude.
+        // Так у разведчика (всегда Angle) мышь работает как наклон, даже при «Симуляторе».
+        if (!angleMode)
+        {
+            // Rate-command: копим дельту до следующего FixedUpdate — управление не зависит от FPS,
+            // а когда мышь остановилась, команда сразу нулевая (никакой «резинки»).
+            if (mouseMoving)
+            {
+                mouseRateCommand += delta * mouseRateGain;
+                mouseRateCommand = Vector2.ClampMagnitude(mouseRateCommand, 1f);
+            }
+            return;
+        }
+
+        // Attitude: мышь задаёт наклон, как стик. Затухание — только после паузы без движения.
+        mouseRateCommand = Vector2.zero;
+
+        if (mouseMoving)
+        {
+            mouseAttitude += new Vector2(delta.x, delta.y) * mouseAttitudeGain;
+            mouseAttitude = Vector2.ClampMagnitude(mouseAttitude, 1f);
+        }
+        else if (Time.unscaledTime - lastMouseMoveTime >= mouseIdleReturnDelay)
+        {
+            mouseAttitude = Vector2.MoveTowards(mouseAttitude, Vector2.zero, Time.deltaTime * mouseReturnSpeed);
+        }
+
+        targetPitchInput = mouseAttitude.y;
+        targetRollInput = mouseAttitude.x;
+    }
+
+    // Газ: клавиатура — W/S (rate), геймпад — левый стик (центр = висение).
+    private void ReadThrottle(float deltaTime)
+    {
+        if (hoverMode) return;
+
+        if (inputDeviceMode == InputDeviceGamepad)
+        {
+            float target = Mathf.Clamp01((throttleAxisInput + 1f) * 0.5f);
+            throttleInput = Mathf.MoveTowards(throttleInput, target, deltaTime * throttleRate * 3f);
+            return;
+        }
+
+        if (throttleAxisInput > 0.05f)
+            throttleInput = Mathf.MoveTowards(throttleInput, 1f, deltaTime * throttleRate);
+        else if (throttleAxisInput < -0.05f)
+            throttleInput = Mathf.MoveTowards(throttleInput, 0f, deltaTime * throttleRate);
+        else if (throttleMode == 0)
+            throttleInput = Mathf.MoveTowards(throttleInput, 0.5f, deltaTime * throttleRate);
+        else if (droneType == DroneType.StrikeFPV && flightMode == FlightModeArcade)
+            throttleInput = Mathf.MoveTowards(throttleInput, 0.5f, deltaTime * throttleRate);
+    }
+
+    // «Acro + мышь»: накопленная дельта задаёт скорость вращения ровно на один физический шаг.
+    private void ConsumeMouseRateCommand()
+    {
+        if (inputDeviceMode != InputDeviceKeyboardMouse || angleMode)
+            return;
+
+        targetPitchInput = Mathf.Clamp(mouseRateCommand.y, -1f, 1f);
+        targetRollInput = Mathf.Clamp(mouseRateCommand.x, -1f, 1f);
+        mouseRateCommand = Vector2.zero;
     }
 
     private void RefreshInputSettings()
@@ -270,6 +417,11 @@ public class DroneFlightController : MonoBehaviour
             throttleRate = throttleSpeed;
             throttleMode = 1;
             invertPitch = false;
+            inputDeviceMode = InputDeviceKeyboard;
+            flightMode = FlightModeSimulator;
+            deadZone = 0f;
+            mouseSensitivity = 1f;
+            ApplyFlightMode();
             return;
         }
 
@@ -280,6 +432,19 @@ public class DroneFlightController : MonoBehaviour
         throttleRate = Mathf.Clamp(controls.throttleSpeed, 0.1f, 10f);
         throttleMode = controls.throttleMode;
         invertPitch = controls.droneInvertY;
+        inputDeviceMode = Mathf.Clamp(controls.inputDeviceMode, InputDeviceKeyboard, InputDeviceGamepad);
+        flightMode = Mathf.Clamp(controls.flightMode, FlightModeSimulator, FlightModeArcade);
+        deadZone = Mathf.Clamp(controls.stickDeadZone, 0f, 0.9f);
+        mouseSensitivity = Mathf.Clamp(controls.droneMouseSensitivity, 0.05f, 5f);
+
+        ApplyFlightMode();
+    }
+
+    // Режим полёта меняется в настройках на лету: у разведчика профиль фиксированный (Angle+Hover).
+    private void ApplyFlightMode()
+    {
+        if (droneType == DroneType.StrikeFPV)
+            angleMode = flightMode == FlightModeArcade;
     }
 
     private void ApplyAerodynamics()
@@ -312,19 +477,37 @@ public class DroneFlightController : MonoBehaviour
         float maxTotalThrust = motors.MaxTotalThrust;
         float hoverBase = maxTotalThrust > 0f ? totalGravityForce / maxTotalThrust : 0.5f;
 
+        // Аркада: помощь включается только у ударного борта с заведённым мотором.
+        bool arcadeAssist = ArcadeAssistActive;
+        bool arcadeHold = arcadeAssist && IsArcadeHoverRequested();
+
         float effectiveThrottle;
 
         if (hoverMode)
         {
+            // Разведчик: штатное висение (поведение не менялось).
             float verticalDamping = -rb.linearVelocity.y * 0.25f;
             effectiveThrottle = Mathf.Clamp(hoverBase + verticalDamping, 0f, 0.9f);
 
             Vector3 horizontalVel = new Vector3(rb.linearVelocity.x, 0f, rb.linearVelocity.z);
             rb.AddForce(-horizontalVel * 5f, ForceMode.Acceleration);
         }
+        else if (arcadeHold)
+        {
+            // Аркада: газ и стики отпущены — удерживаем высоту и гасим горизонтальный ход.
+            float verticalDamping = -rb.linearVelocity.y * 0.25f;
+            effectiveThrottle = Mathf.Clamp(hoverBase + verticalDamping, 0f, 0.95f);
+
+            Vector3 horizontalVel = new Vector3(rb.linearVelocity.x, 0f, rb.linearVelocity.z);
+            rb.AddForce(-horizontalVel * arcadeHoverBrake, ForceMode.Acceleration);
+        }
         else
         {
             effectiveThrottle = ComputeThrottleCurve(throttleInput, hoverBase, jam);
+
+            // Аркада: компенсируем просадку высоты в поворотах (1 / cos(tilt), лимит ×1.5).
+            if (arcadeAssist)
+                effectiveThrottle = Mathf.Clamp(effectiveThrottle * TiltCompensation(), 0f, 1f);
         }
 
         Vector3 localAngularVel = transform.InverseTransformDirection(rb.angularVelocity) * Mathf.Rad2Deg;
@@ -349,11 +532,20 @@ public class DroneFlightController : MonoBehaviour
 
             // Hover отвечает за удержание высоты, но не блокирует крен/тангаж:
             // при отпущенных стиках target*-Input = 0, поэтому авто-выравнивание сохраняется.
-            float desiredPitch = targetPitchInput * maxAngle;
-            // Инвертируем desiredRoll, так как наклон вправо в Unity — это отрицательный угол по Z
-            float desiredRoll = -targetRollInput * maxAngle;
+            float tiltLimit = arcadeAssist ? arcadeMaxTilt : maxAngle;
 
-            float response = hoverMode ? 6f : 4f;
+            float desiredPitch = targetPitchInput * tiltLimit;
+            // Инвертируем desiredRoll, так как наклон вправо в Unity — это отрицательный угол по Z
+            float desiredRoll = -targetRollInput * tiltLimit;
+
+            // Аркада: координированный поворот — A/D подмешивают крен в сторону разворота.
+            if (arcadeAssist && Mathf.Abs(targetYawInput) > 0.01f)
+            {
+                desiredRoll -= targetYawInput * arcadeYawBank;
+                desiredRoll = Mathf.Clamp(desiredRoll, -tiltLimit, tiltLimit);
+            }
+
+            float response = hoverMode ? 6f : (arcadeAssist ? arcadeLevelResponse : 4f);
             targetPitchRate = (desiredPitch - currentPitch) * response;
             targetRollRate  = (desiredRoll  - currentRoll)  * response;
         }
@@ -386,6 +578,23 @@ public class DroneFlightController : MonoBehaviour
         float motorBR = effectiveThrottle + pitchCorr + rollCorr;
 
         motors.ApplyMotorsThrust(motorFL, motorFR, motorBL, motorBR);
+    }
+
+    // Аркада: газ и стики отпущены — можно держать высоту и тормозить.
+    private bool IsArcadeHoverRequested()
+    {
+        if (Mathf.Abs(throttleAxisInput) > arcadeHoverBand) return false;
+        if (Mathf.Abs(targetPitchInput) > 0.05f) return false;
+        if (Mathf.Abs(targetRollInput) > 0.05f) return false;
+        return true;
+    }
+
+    // Компенсация просадки высоты в поворотах: 1 / cos(tilt), ограничено arcadeTiltCompLimit.
+    private float TiltCompensation()
+    {
+        float minCos = 1f / Mathf.Max(1.01f, arcadeTiltCompLimit);
+        float cosTilt = Mathf.Clamp(transform.up.y, minCos, 1f);
+        return Mathf.Clamp(1f / Mathf.Max(cosTilt, 0.0001f), 1f, arcadeTiltCompLimit);
     }
 
     private float ComputeThrottleCurve(float throttle, float hoverBase, float jam)

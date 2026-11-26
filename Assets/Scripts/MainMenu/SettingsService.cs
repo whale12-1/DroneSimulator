@@ -8,7 +8,7 @@ public class SettingsService : MonoBehaviour
 {
     public static SettingsService Instance { get; private set; }
 
-    private const int SchemaVersion = 4;
+    private const int SchemaVersion = 5;
     private const float SaveDebounceSeconds = 0.5f;
 
     public SettingsData Data { get; private set; }
@@ -115,6 +115,10 @@ public class SettingsService : MonoBehaviour
                     loaded.graphics.resolutionIndex = -1;
                 }
 
+                // v5: добавлены controls.inputDeviceMode (устройство ввода дрона) и controls.flightMode
+                // (Симулятор/Аркада). JsonUtility оставляет у отсутствующих полей значения по умолчанию
+                // (клавиатура + симулятор), что совпадает с прежним поведением — перезаписывать нечего.
+
                 loaded.version = SchemaVersion;
             }
             else if (loaded.version > SchemaVersion)
@@ -157,6 +161,12 @@ public class SettingsService : MonoBehaviour
         g.qualityLevel = Mathf.Clamp(g.qualityLevel, 0, maxQuality);
         g.fpsLimit = Mathf.Clamp(g.fpsLimit, 0, 1000);
         g.renderScale = Mathf.Clamp(g.renderScale, 0.1f, 1f);
+
+        ControlSettings c = data.controls;
+        c.inputDeviceMode = Mathf.Clamp(c.inputDeviceMode, 0, 2);
+        c.flightMode = Mathf.Clamp(c.flightMode, 0, 1);
+        c.droneMouseSensitivity = Mathf.Clamp(c.droneMouseSensitivity, 0.05f, 5f);
+        c.stickDeadZone = Mathf.Clamp(c.stickDeadZone, 0f, 0.9f);
 
         return data;
     }
