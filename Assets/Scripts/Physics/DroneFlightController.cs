@@ -127,6 +127,11 @@ public class DroneFlightController : MonoBehaviour
     private float throttleHoldTime;
     private int throttleHoldDirection;
 
+    // Арминг: до этого момента первое удержание W стартует сразу в середине разгона скорости газа
+    // (моторы уже на предвзлётных оборотах — не тратим 0.2 с на паузу раскрутки). После окна — обычный тап.
+    private const float ArmThrottleKickWindow = 0.5f;
+    private float armThrottleKickUntil = -1f;
+
     /// <summary>Активна ли аркадная помощь (ударный борт, режим «Аркада», мотор заведён).</summary>
     public bool ArcadeAssistActive => droneType == DroneType.StrikeFPV
                                       && flightMode == FlightModeArcade
@@ -137,6 +142,8 @@ public class DroneFlightController : MonoBehaviour
 
     [Header("Арминг (Заведение мотора)")]
     public bool isMotorStarted = false;
+    [Tooltip("Газ, который выставляется мгновенно при заводе моторов: без «ползучего» набора с 0.0. Ориентир 0.35–0.42.")]
+    [SerializeField, Range(0f, 0.6f)] private float armInitialThrottle = 0.38f;
     public float invulnerabilityTime = 4f;
     [HideInInspector] public float currentInvulnTimer = 0f;
 
@@ -227,6 +234,7 @@ public class DroneFlightController : MonoBehaviour
             {
                 isMotorStarted = true;
                 currentInvulnTimer = invulnerabilityTime;
+                ArmMotors();
                 Debug.Log("[ДРОН] Мотор заведен! Неуязвимость на 4 секунды.");
             }
             else
@@ -438,7 +446,13 @@ public class DroneFlightController : MonoBehaviour
         if (direction != throttleHoldDirection)
         {
             throttleHoldDirection = direction;
-            throttleHoldTime = 0f;
+
+            // Сразу после арминга первое удержание W идёт уже раскрученным (середина разгона скорости):
+            // моторы на предвзлётных оборотах, и дрон бодро отрывается, а не «ползёт» с нуля и паузы 0.2 с.
+            bool armKick = direction > 0 && Time.time <= armThrottleKickUntil;
+            throttleHoldTime = armKick
+                ? Mathf.Max(0f, throttleRampDelay) + Mathf.Max(0.01f, throttleRampDuration) * 0.5f
+                : 0f;
         }
         else
         {
@@ -485,6 +499,15 @@ public class DroneFlightController : MonoBehaviour
     {
         throttleHoldDirection = 0;
         throttleHoldTime = 0f;
+    }
+
+    // Завод моторов: газ сразу на предвзлётном уровне, первое удержание W — без паузы раскрутки.
+    private void ArmMotors()
+    {
+        // Не опускаем газ ниже: разведчик штатно висит на 0.5 и не должен «просесть» при арминге.
+        throttleInput = Mathf.Max(throttleInput, Mathf.Clamp01(armInitialThrottle));
+        ResetThrottleHold();
+        armThrottleKickUntil = Time.time + Mathf.Max(0f, ArmThrottleKickWindow);
     }
 
     // «Acro + мышь»: накопленная дельта задаёт скорость вращения ровно на один физический шаг.

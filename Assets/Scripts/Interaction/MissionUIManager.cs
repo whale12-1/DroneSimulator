@@ -12,6 +12,9 @@ public class MissionUIManager : MonoBehaviour
     [SerializeField] private GameObject fallbackCamera;
     [SerializeField] private SettingsPanel settingsPanel;
     [SerializeField] private Button settingsButton;
+    [SerializeField] private MissionController missionController;
+
+    private float nextControllerSearchTime;
 
     private void OnEnable()
     {
@@ -33,6 +36,7 @@ public class MissionUIManager : MonoBehaviour
         WireNamedButton(crashPanel, "exit", ReturnToBunker);
 
         if (settingsButton == null) settingsButton = FindButtonDeep(pausePanel, "settings");
+        if (missionController == null) missionController = FindAnyObjectByType<MissionController>();
 
         if (pausePanel != null) UISoundService.Attach(pausePanel);
         if (crashPanel != null) UISoundService.Attach(crashPanel);
@@ -88,6 +92,20 @@ public class MissionUIManager : MonoBehaviour
         if (GameStateMachine.Current == GameState.Debrief)
             return;
 
+        if (missionController == null && Time.unscaledTime >= nextControllerSearchTime)
+        {
+            nextControllerSearchTime = Time.unscaledTime + 1f;
+            missionController = FindAnyObjectByType<MissionController>();
+        }
+
+        // Победа уже зафиксирована: Esc/Enter открывают дебрифинг,
+        // а не меню паузы (иначе игрок вместо разбора увидит паузу).
+        if (missionController != null && missionController.IsAwaitingDebrief)
+        {
+            if (ConfirmVictoryIfRequested())
+                return;
+        }
+
         if (Keyboard.current == null)
             return;
 
@@ -97,6 +115,21 @@ public class MissionUIManager : MonoBehaviour
         HandleEscapePressed();
     }
 
+    private bool ConfirmVictoryIfRequested()
+    {
+        Keyboard keyboard = Keyboard.current;
+        if (keyboard == null) return false;
+
+        bool confirm = keyboard.escapeKey.wasPressedThisFrame
+                       || keyboard.enterKey.wasPressedThisFrame
+                       || keyboard.numpadEnterKey.wasPressedThisFrame;
+
+        if (!confirm) return false;
+
+        missionController.ConfirmDebrief();
+        return true;
+    }
+
     /// <summary>
     /// Единая обработка Esc в миссии. Приоритет: настройки → пауза → игра.
     /// Вынесено из Update отдельным методом, чтобы поведение можно было
@@ -104,6 +137,13 @@ public class MissionUIManager : MonoBehaviour
     /// </summary>
     public void HandleEscapePressed()
     {
+        // Свободный осмотр после победы: Esc ведёт в дебрифинг, а не в паузу.
+        if (missionController != null && missionController.IsAwaitingDebrief)
+        {
+            missionController.ConfirmDebrief();
+            return;
+        }
+
         if (crashPanel != null && crashPanel.activeSelf)
             return;
 

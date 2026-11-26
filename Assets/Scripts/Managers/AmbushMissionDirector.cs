@@ -38,7 +38,13 @@ public class AmbushMissionDirector : MonoBehaviour
             missionController = FindFirstObjectByType<MissionController>();
 
         if (missionController != null)
+        {
             missionController.autoComplete = false;
+
+            // После победы дебрифинг не открывается сам: игрок продолжает полёт
+            // и переходит к разбору клавишей (Esc/Enter) — см. MissionController.
+            missionController.holdDebriefOnSuccess = true;
+        }
 
         ValidateReferences();
 
@@ -68,13 +74,16 @@ public class AmbushMissionDirector : MonoBehaviour
         if (next != GameState.Debrief && next != GameState.MainMenu && next != GameState.Loading)
             return;
 
+        // Титр/плашка живут поверх свободного осмотра и обязаны исчезнуть
+        // в момент перехода к разбору — даже если сценарий уже завершён.
+        HideSubtitle();
+
         if (missionEnded)
             return;
 
         missionEnded = true;
         StopAllCoroutines();
         CancelInvoke();
-        HideSubtitle();
         Debug.Log($"[AmbushMissionDirector] Сценарий засады остановлен внешним завершением миссии (переход в {next}).");
     }
 
@@ -154,18 +163,35 @@ public class AmbushMissionDirector : MonoBehaviour
 
         if (success)
         {
-            ShowSubtitle("МИССИЯ ВЫПОЛНЕНА: РСЗО уничтожена.", 5f);
+            // Победа: результат фиксируем сразу, но дебрифинг НЕ открываем —
+            // игрок осматривает район боя, пока не нажмёт Esc/Enter.
             pendingResult = MissionResult.Success;
             pendingTargetsDestroyed = 2;
-        }
-        else
-        {
-            ShowSubtitle("МИССИЯ ПРОВАЛЕНА: РСЗО скрылась с места залпа.", 5f);
-            pendingResult = MissionResult.Failed;
-            pendingTargetsDestroyed = 1;
+
+            // Титр показываем даже при выключенных субтитрах: это финальная
+            // сводка миссии, а не реплика. Прячем через 5 с, дальше работает
+            // постоянная плашка MissionVictoryPrompt.
+            ShowSubtitle("МИССИЯ ВЫПОЛНЕНА: РСЗО уничтожена.", 0f, true);
+            Invoke(nameof(HideSubtitle), 5f);
+
+            if (missionController != null)
+            {
+                // MissionController фиксирует победу и держит свободный осмотр
+                // до подтверждения игроком.
+                missionController.CompleteMission(pendingResult, pendingTargetsDestroyed);
+                return;
+            }
+
+            // Fallback без MissionController: дебрифинг через короткую паузу.
+            Invoke(nameof(ShowDebrief), 3f);
+            return;
         }
 
-        // Даём титрам отыграть 3 секунды, затем показываем дебрифинг.
+        ShowSubtitle("МИССИЯ ПРОВАЛЕНА: РСЗО скрылась с места залпа.", 5f);
+        pendingResult = MissionResult.Failed;
+        pendingTargetsDestroyed = 1;
+
+        // Поражение, как и раньше: короткая пауза с титрами и дебрифинг.
         Invoke(nameof(ShowDebrief), 3f);
     }
 
@@ -184,10 +210,10 @@ public class AmbushMissionDirector : MonoBehaviour
         }
     }
 
-    private void ShowSubtitle(string text, float duration)
+    private void ShowSubtitle(string text, float duration, bool force = false)
     {
         SettingsService service = SettingsService.Instance;
-        if (service != null && service.Data != null && service.Data.gameplay != null && !service.Data.gameplay.subtitlesEnabled)
+        if (!force && service != null && service.Data != null && service.Data.gameplay != null && !service.Data.gameplay.subtitlesEnabled)
         {
             HideSubtitle();
             return;
