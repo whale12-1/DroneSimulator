@@ -31,23 +31,38 @@ public class VehicleModule : MonoBehaviour, IDamageable
     // Единый контракт урона
     public void ApplyDamage(in DamageData data)
     {
-        TakeDamage(data.Amount, data.HitPoint, data.HitNormal, data.FlightDirection);
+        TakeDamage(data.Amount, data.HitPoint, data.HitNormal, data.FlightDirection, data.Warhead, data.IsSplash);
     }
 
-    // Сохранён для совместимости со старыми вызовами
+    // Сохранён для совместимости со старыми вызовами: без типа БЧ считаем кумулятивную
     public void TakeDamage(float rawDamage, Vector3 hitPoint, Vector3 hitNormal, Vector3 flightDirection)
     {
+        TakeDamage(rawDamage, hitPoint, hitNormal, flightDirection, WarheadType.HEAT, false);
+    }
+
+    public void TakeDamage(float rawDamage, Vector3 hitPoint, Vector3 hitNormal, Vector3 flightDirection, WarheadType warhead)
+    {
+        TakeDamage(rawDamage, hitPoint, hitNormal, flightDirection, warhead, false);
+    }
+
+    public void TakeDamage(float rawDamage, Vector3 hitPoint, Vector3 hitNormal, Vector3 flightDirection,
+                           WarheadType warhead, bool isSplash)
+    {
         if (isModuleDestroyed) return;
+        if (rawDamage <= 0f) return;
 
-        float angleFactor = Mathf.Abs(Vector3.Dot(flightDirection, hitNormal));
-        if (angleFactor < 0.25f)
-        {
-            Debug.Log("Рикошет кумулятивной струи!");
-            return;
-        }
+        // Раньше здесь броня делилась на |dot| (то есть на cos угла встречи), а при
+        // |dot| < 0.25 попадание объявлялось рикошетом и не наносило урона вообще.
+        // Для FPV с контактным взрывателем это неверно: детонация происходит при касании,
+        // а не по касательной к грани BoxCollider-а. Угол встречи теперь даёт лишь
+        // ограниченное приведение толщины (ArmorModel), а непробитие — заброневое действие.
+        float incidence = ArmorModel.IncidenceCos(flightDirection, hitNormal);
+        float damageAfterArmor = ArmorModel.ResolveDamage(rawDamage, armorThickness, incidence, warhead, isSplash);
 
-        float effectiveArmor = armorThickness / Mathf.Max(0.2f, angleFactor);
-        float damageAfterArmor = Mathf.Max(10f, rawDamage - effectiveArmor);
+        // Мангал/решётки: их "толщина" подобрана так, чтобы гасить кумулятивную струю,
+        // но сама конструкция — тонкий металл, который от попадания разрушается.
+        if (IsJetDeflector)
+            damageAfterArmor = Mathf.Max(damageAfterArmor, rawDamage * ArmorModel.DeflectorStructuralShare);
 
         currentHealth -= damageAfterArmor;
         if (currentHealth <= 0)
@@ -57,8 +72,14 @@ public class VehicleModule : MonoBehaviour, IDamageable
             OnModuleDestroyed(hitPoint);
         }
 
-        mainVehicle?.OnModuleHit(moduleType, damageAfterArmor, isModuleDestroyed, hitPoint);
+        mainVehicle?.OnModuleHit(moduleType, damageAfterArmor, isModuleDestroyed, hitPoint, isSplash);
     }
+
+    // Навесная противокумулятивная броня (мангал, решётки, экраны): её толщина
+    // заведомо больше любого урона в игре — это признак гасителя струи, а не плиты.
+    // Используется и в ExplosionService: такой модуль даёт «тень» от осколков.
+    public bool IsJetDeflector =>
+        moduleType == ModuleType.Armor && armorThickness >= ArmorModel.DeflectorArmorThreshold;
 
     private void OnModuleDestroyed(Vector3 hitPoint)
     {

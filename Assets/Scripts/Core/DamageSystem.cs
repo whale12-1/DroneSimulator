@@ -12,11 +12,13 @@ public struct DamageData
     public WarheadType Warhead;
     public ModuleType Module;
     public GameObject Source;
+    public bool IsSplash; // осколочный урон по площади, а не прямое попадание
 
     public DamageData(float amount, Vector3 hitPoint, Vector3 hitNormal, Vector3 flightDir,
                       WarheadType warhead = WarheadType.HEAT,
                       ModuleType module = ModuleType.Armor,
-                      GameObject source = null)
+                      GameObject source = null,
+                      bool isSplash = false)
     {
         Amount = amount;
         HitPoint = hitPoint;
@@ -25,6 +27,7 @@ public struct DamageData
         Warhead = warhead;
         Module = module;
         Source = source;
+        IsSplash = isSplash;
     }
 }
 

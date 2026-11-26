@@ -22,8 +22,9 @@ public class DroneCollision : MonoBehaviour, IPrimaryActionHandler
 
     public WarheadType CurrentWarhead => config != null ? config.warheadType : WarheadType.HEAT;
     public float DirectDamage => config != null ? config.directDamage : 250f;
-    public float SplashRadius => config != null ? config.splashRadius : 1.5f;
-    public float SplashDamage => config != null ? config.splashDamage : 40f;
+    public float SplashRadius => config != null ? config.splashRadius : 4f;
+    public float SplashDamage => config != null ? config.splashDamage : 230f;
+    public float SplashLethalRadius => config != null ? config.splashLethalRadius : 0f;
 
 
     private void Awake()
@@ -90,8 +91,8 @@ public class DroneCollision : MonoBehaviour, IPrimaryActionHandler
         if (!explodeAny && !hitHazardTag && impactVelocity < minVelocity) return;
 
         ResolveContact(collision, out Vector3 contactPoint, out Vector3 hitNormal);
-        ApplyDirectDamage(other, contactPoint, hitNormal, transform.forward);
-        Explode(contactPoint, other);
+        IDamageable directTarget = ApplyDirectDamage(other, contactPoint, hitNormal, transform.forward);
+        ExplodeAt(contactPoint, other, directTarget);
     }
 
     // Теги берём с корня объекта: тег на дочернем коллайдере (модуль техники) тоже учитывается.
@@ -133,22 +134,29 @@ public class DroneCollision : MonoBehaviour, IPrimaryActionHandler
         }
     }
 
-    private void ApplyDirectDamage(Collider hitCollider, Vector3 point, Vector3 normal, Vector3 flightDir)
+    private IDamageable ApplyDirectDamage(Collider hitCollider, Vector3 point, Vector3 normal, Vector3 flightDir)
     {
-        if (hitCollider == null) return;
+        if (hitCollider == null) return null;
 
         // Термобарический заряд игнорирует острые углы брони
         Vector3 effectiveNormal = CurrentWarhead == WarheadType.Thermobaric ? -flightDir : normal;
 
-        IDamageable target = hitCollider.GetComponent<IDamageable>()
-                          ?? hitCollider.GetComponentInParent<IDamageable>();
-        if (target == null) return;
+        IDamageable target = ExplosionService.ResolveDamageable(hitCollider);
+        if (target == null) return null;
 
         target.ApplyDamage(new DamageData(
             DirectDamage, point, effectiveNormal, flightDir, CurrentWarhead, ModuleType.Armor, gameObject));
+
+        return target;
     }
 
     public void Explode(Vector3 contactPoint, Collider directHitCollider = null)
+    {
+        ExplodeAt(contactPoint, directHitCollider, null);
+    }
+
+    // directTarget — модуль, уже получивший прямой урон: по нему не считаем ещё и осколки.
+    private void ExplodeAt(Vector3 contactPoint, Collider directHitCollider, IDamageable directTarget)
     {
         if (isExploded) return;
         isExploded = true;
@@ -156,7 +164,8 @@ public class DroneCollision : MonoBehaviour, IPrimaryActionHandler
         DisableDrone();
 
         ExplosionService.ApplySplash(contactPoint, SplashRadius, SplashDamage,
-                                     CurrentWarhead, directHitCollider, gameObject);
+                                     CurrentWarhead, directHitCollider, gameObject,
+                                     SplashLethalRadius, directTarget);
 
         SpawnReconDrone(contactPoint);
 

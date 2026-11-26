@@ -18,19 +18,31 @@ public class VehicleHealth : MonoBehaviour, IDamageable
     private bool isDestroyed;
     private Vector3 lastHitPoint = Vector3.zero;
 
+    // Вклад осколочного урона в общий ресурс корпуса (доля от прямого).
+    // Близкий разрыв выбивает колёса/оптику и повреждает корпус, но не заменяет
+    // проникающее попадание: иначе один FPV, разорвавшийся у колеса, "убивал" бы
+    // всю машину, что противоречит и физике, и балансу.
+    private const float SplashPoolShare = 0.35f;
+
     public float currentHealth => totalHealth;
 
     // Единый контракт урона — приходит от ExplosionService или любого IDamageable-канала.
     public void ApplyDamage(in DamageData data)
     {
-        OnModuleHit(data.Module, data.Amount, isModuleDestroyed: false, data.HitPoint);
+        OnModuleHit(data.Module, data.Amount, isModuleDestroyed: false, data.HitPoint, data.IsSplash);
     }
 
-    public void OnModuleHit(ModuleType module, float damage, bool isModuleDestroyed, Vector3 hitPoint = default)
+    public void OnModuleHit(ModuleType module, float damage, bool isModuleDestroyed, Vector3 hitPoint = default,
+                            bool isSplash = false)
     {
         if (isDestroyed) return;
 
-        totalHealth -= damage;
+        // Осколки и фугас бьют по корпусу вскользь: они выбивают навесное и ходовую,
+        // но не «разбирают» машину так, как проникающее попадание.
+        float poolShare = PoolShare(module);
+        if (isSplash) poolShare *= SplashPoolShare;
+
+        totalHealth -= damage * poolShare;
         if (hitPoint != Vector3.zero) lastHitPoint = hitPoint;
 
         if (module == ModuleType.AmmoRack && isModuleDestroyed)
@@ -42,6 +54,23 @@ public class VehicleHealth : MonoBehaviour, IDamageable
         if (totalHealth <= 0)
         {
             DestroyVehicle(catastrophicAmmoExplosion: false);
+        }
+    }
+
+    // Доля урона модуля, идущая в общий ресурс корпуса.
+    // Ходовая, оптика и навесная броня — расходники: они выбиваются первыми и выводят
+    // машину из строя функционально (OnModuleFunctionalityLost), но близкий разрыв,
+    // выбивший сразу несколько колёс, не должен "разбирать" корпус как прямое попадание.
+    private static float PoolShare(ModuleType module)
+    {
+        switch (module)
+        {
+            case ModuleType.Tracks: return 0.1f;
+            case ModuleType.Optics: return 0.1f;
+            case ModuleType.Armor: return 0.1f;
+            case ModuleType.Engine: return 0.35f;
+            case ModuleType.Turret: return 0.5f;
+            default: return 1f; // MainHull, AmmoRack
         }
     }
 

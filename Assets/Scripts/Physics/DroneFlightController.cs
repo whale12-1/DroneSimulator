@@ -52,6 +52,20 @@ public class DroneFlightController : MonoBehaviour
     [Header("Газ")]
     [SerializeField] private float throttleSpeed = 1.8f;
 
+    [Header("Прогрессивный газ (клавиатура)")]
+    [Tooltip("Скорость газа в начале удержания W/S (ед/с): короткие нажатия точно подстраивают тягу.")]
+    [SerializeField] private float throttleMinRate = 0.3f;
+    [Tooltip("Скорость газа после разгона (ед/с): быстро набрать тягу или быстро сбросить газ.")]
+    [SerializeField] private float throttleMaxRate = 1.8f;
+    [Tooltip("Сколько удерживать клавишу, прежде чем скорость начнёт расти (с).")]
+    [SerializeField] private float throttleRampDelay = 0.2f;
+    [Tooltip("За сколько скорость плавно вырастет от минимальной до максимальной (с).")]
+    [SerializeField] private float throttleRampDuration = 0.5f;
+    [Tooltip("Полуширина «липкой» зоны вокруг висения (0.5) по газу.")]
+    [SerializeField] private float throttleDetentHalfWidth = 0.03f;
+    [Tooltip("Множитель скорости газа в «липкой» зоне (1 — без замедления).")]
+    [SerializeField] private float throttleDetentFactor = 0.7f;
+
     [Header("Аркадная помощь пилоту (только StrikeFPV, режим «Аркада»)")]
     [Tooltip("Предел наклона в аркаде (градусы). В симуляторе используется maxAngle префаба.")]
     [SerializeField] private float arcadeMaxTilt = 35f;
@@ -107,6 +121,11 @@ public class DroneFlightController : MonoBehaviour
 
     // Сырая ось газа (до кривой/сглаживания) — нужна аркаде, чтобы понять «газ отпущен».
     private float throttleAxisInput;
+
+    // Прогрессивный газ (клавиатура): сколько держат клавишу и в какую сторону (1 — W, -1 — S, 0 — не нажато).
+    // Таймер сбрасывается при отпускании и при смене направления, чтобы каждый тап начинался с «точной» скорости.
+    private float throttleHoldTime;
+    private int throttleHoldDirection;
 
     /// <summary>Активна ли аркадная помощь (ударный борт, режим «Аркада», мотор заведён).</summary>
     public bool ArcadeAssistActive => droneType == DroneType.StrikeFPV
@@ -223,6 +242,7 @@ public class DroneFlightController : MonoBehaviour
             targetYawInput = Mathf.MoveTowards(targetYawInput, 0f, Time.deltaTime * 8f);
             mouseAttitude = Vector2.zero;
             mouseRateCommand = Vector2.zero;
+            ResetThrottleHold();
 
             if (droneType == DroneType.ReconDrop)
             {
@@ -374,26 +394,97 @@ public class DroneFlightController : MonoBehaviour
         targetRollInput = mouseAttitude.x;
     }
 
-    // Газ: клавиатура — W/S (rate), геймпад — левый стик (центр = висение).
+    // Газ: клавиатура — W/S (прогрессивная скорость), геймпад — левый стик (центр = висение).
     private void ReadThrottle(float deltaTime)
     {
-        if (hoverMode) return;
+        if (hoverMode)
+        {
+            ResetThrottleHold();
+            return;
+        }
 
         if (inputDeviceMode == InputDeviceGamepad)
         {
+            // Аналоговый стик: без rate-разгона, поведение не менялось.
+            ResetThrottleHold();
             float target = Mathf.Clamp01((throttleAxisInput + 1f) * 0.5f);
             throttleInput = Mathf.MoveTowards(throttleInput, target, deltaTime * throttleRate * 3f);
             return;
         }
 
         if (throttleAxisInput > 0.05f)
-            throttleInput = Mathf.MoveTowards(throttleInput, 1f, deltaTime * throttleRate);
+        {
+            ApplyKeyboardThrottle(1, deltaTime);
+        }
         else if (throttleAxisInput < -0.05f)
-            throttleInput = Mathf.MoveTowards(throttleInput, 0f, deltaTime * throttleRate);
-        else if (throttleMode == 0)
-            throttleInput = Mathf.MoveTowards(throttleInput, 0.5f, deltaTime * throttleRate);
-        else if (droneType == DroneType.StrikeFPV && flightMode == FlightModeArcade)
-            throttleInput = Mathf.MoveTowards(throttleInput, 0.5f, deltaTime * throttleRate);
+        {
+            ApplyKeyboardThrottle(-1, deltaTime);
+        }
+        else
+        {
+            ResetThrottleHold();
+
+            if (throttleMode == 0)
+                throttleInput = Mathf.MoveTowards(throttleInput, 0.5f, deltaTime * throttleRate);
+            else if (droneType == DroneType.StrikeFPV && flightMode == FlightModeArcade)
+                throttleInput = Mathf.MoveTowards(throttleInput, 0.5f, deltaTime * throttleRate);
+        }
+    }
+
+    // Клавиатурный газ: короткий тап — тонкая подстройка тяги, длинное удержание — быстрый набор/сброс.
+    private void ApplyKeyboardThrottle(int direction, float deltaTime)
+    {
+        // Смена направления (W ↔ S) — новый отсчёт: сначала снова «точная» скорость.
+        if (direction != throttleHoldDirection)
+        {
+            throttleHoldDirection = direction;
+            throttleHoldTime = 0f;
+        }
+        else
+        {
+            throttleHoldTime += deltaTime;
+        }
+
+        // Скорость роста зависит только от времени удержания: короткий тап = min, длинное удержание = max.
+        // Настройка «Скорость газа» из панели остаётся для геймпада (throttleRate) и авто-возврата к висению.
+        float rate = Mathf.Lerp(throttleMinRate, throttleMaxRate, ThrottleRampT());
+        float step = Mathf.Max(0f, rate) * deltaTime;
+        float target = direction > 0 ? 1f : 0f;
+
+        // «Липкая» зона вокруг висения: та часть шага, что попала в зону, идёт медленнее.
+        // Считаем по пройденному пути (а не по текущему значению), чтобы замедление не зависело от FPS.
+        if (step > 0f && throttleDetentHalfWidth > 0f)
+        {
+            float factor = Mathf.Clamp(throttleDetentFactor, 0.1f, 1f);
+            float next = Mathf.MoveTowards(throttleInput, target, step);
+            float bandMin = 0.5f - throttleDetentHalfWidth;
+            float bandMax = 0.5f + throttleDetentHalfWidth;
+            float overlap = Mathf.Min(Mathf.Max(throttleInput, next), bandMax)
+                          - Mathf.Max(Mathf.Min(throttleInput, next), bandMin);
+
+            if (overlap > 0f)
+                step = Mathf.Max(0f, step - overlap * (1f - factor));
+        }
+
+        throttleInput = Mathf.MoveTowards(throttleInput, target, step);
+    }
+
+    // 0 — клавишу только нажали, 1 — вышли на максимальную скорость (smoothstep: без заметного скачка).
+    private float ThrottleRampT()
+    {
+        float delay = Mathf.Max(0f, throttleRampDelay);
+        if (throttleHoldTime <= delay) return 0f;
+
+        float duration = Mathf.Max(0.01f, throttleRampDuration);
+        float t = Mathf.Clamp01((throttleHoldTime - delay) / duration);
+        return t * t * (3f - 2f * t);
+    }
+
+    // Сброс таймера удержания: отпускание клавиши, смена направления, блокировка ввода или висение.
+    private void ResetThrottleHold()
+    {
+        throttleHoldDirection = 0;
+        throttleHoldTime = 0f;
     }
 
     // «Acro + мышь»: накопленная дельта задаёт скорость вращения ровно на один физический шаг.

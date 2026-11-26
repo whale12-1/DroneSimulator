@@ -26,6 +26,10 @@ public class DroneConfig : ScriptableObject
     public float directDamage = 250f;
     public float splashRadius = 1.5f;
     public float splashDamage = 40f;
+
+    [Tooltip("Радиус, в котором фугасно-осколочное действие близко к полному (м). 0 = 37.5% от splashRadius.\n" +
+             "Для 2 кг БЧ FPV: 1.5–2 м гарантированно выводят из строя шину, ходовую и оптику.")]
+    public float splashLethalRadius = 0f;
     public GameObject explosionPrefab;
     public AudioClip explosionSound;
 

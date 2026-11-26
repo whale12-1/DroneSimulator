@@ -30,6 +30,7 @@ public class InterceptorCollision : MonoBehaviour
     public WarheadType CurrentWarhead => droneConfig != null ? droneConfig.warheadType : fallbackWarheadType;
     public float SplashRadius => droneConfig != null ? droneConfig.splashRadius : fallbackSplashRadius;
     public float SplashDamage => droneConfig != null ? droneConfig.splashDamage : fallbackSplashDamage;
+    public float SplashLethalRadius => droneConfig != null ? droneConfig.splashLethalRadius : 0f;
 
     private void Awake()
     {
@@ -73,7 +74,7 @@ public class InterceptorCollision : MonoBehaviour
         DisableDrone();
 
         ExplosionService.ApplySplash(contactPoint, SplashRadius, SplashDamage,
-                                     CurrentWarhead, directHitCollider, gameObject);
+                                     CurrentWarhead, directHitCollider, gameObject, SplashLethalRadius);
 
         // Вся внешняя логика (VFX, звук, счёт, рекон) реагирует через шину.
         GameEvents.RaiseExplosion(new ExplosionEventData(contactPoint, SplashRadius, SplashDamage, CurrentWarhead, gameObject));
