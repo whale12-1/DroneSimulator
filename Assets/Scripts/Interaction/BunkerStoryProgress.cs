@@ -3,12 +3,16 @@ using UnityEngine;
 
 // Сюжетный прогресс бункера: прожитые сутки и флаги стартовых сцен.
 //
-// По умолчанию (persistProgress = false) прогресс живёт только в памяти текущей
-// сессии: при каждом входе в Bunker(main) день = 1, интро и брифинг не пройдены,
-// а старые тестовые ключи BunkerStory.* вычищаются из PlayerPrefs. Это удобно,
+// По умолчанию прогресс живёт только в памяти текущей сессии. Он переживает
+// переходы Bunker(main) -> миссия -> Bunker(main), но обнуляется при каждом
+// входе в Play Mode / запуске билда: день = 1, интро и брифинг не пройдены,
+// старые тестовые ключи BunkerStory.* вычищаются из PlayerPrefs. Это удобно,
 // чтобы проверять сюжет «как в первый раз» обычным запуском Boot -> MainMenu ->
-// Bunker(main). Галочка persistProgress включает запись в PlayerPrefs, чтобы
-// позже включить сохранение одной настройкой в Inspector.
+// Bunker(main) — и при этом не терять прогресс внутри одного прогона.
+//
+// Запись в PlayerPrefs включается только когда одновременно включены
+// persistProgress у компонента и ProgressPolicy.PersistProgress (единый
+// выключатель сохранений всего прогресса).
 public class BunkerStoryProgress : MonoBehaviour
 {
     public const string DayKey = "BunkerStory.Day";
@@ -17,8 +21,16 @@ public class BunkerStoryProgress : MonoBehaviour
 
     private const int FirstDay = 1;
 
+    // Память текущей сессии: переживает переходы между сценами, но сбрасывается
+    // при каждом входе в Play Mode / запуске игры.
+    private static int sessionDay = FirstDay;
+    private static bool sessionIntroSeen;
+    private static bool sessionBriefingDone;
+    private static bool sessionInitialized;
+
     [Header("Сохранение прогресса")]
-    [Tooltip("Выключено (по умолчанию): прогресс только в памяти сессии, ключи BunkerStory.* очищаются при старте. Включите для боевого режима.")]
+    [Tooltip("Выключено (по умолчанию): прогресс только в памяти сессии, PlayerPrefs не используется. " +
+             "Сохранение включается, только если включены И этот флаг, И ProgressPolicy.PersistProgress.")]
     [SerializeField] private bool persistProgress = false;
 
     [Header("Сброс при старте (для тестов)")]
@@ -38,16 +50,45 @@ public class BunkerStoryProgress : MonoBehaviour
     // Завершён ли брифинг командира по рации.
     public bool BriefingDone { get; private set; }
 
-    public bool PersistProgress => persistProgress;
+    // Итоговый режим: глобальный выключатель сохранений имеет приоритет.
+    public bool PersistProgress => persistProgress && ProgressPolicy.PersistProgress;
 
     public event Action<int> OnDayPassed;
 
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetSessionState()
+    {
+        sessionDay = FirstDay;
+        sessionIntroSeen = false;
+        sessionBriefingDone = false;
+        sessionInitialized = false;
+    }
+
     private void Awake()
     {
-        if (resetOnStart || !persistProgress)
+        if (PersistProgress)
+        {
+            if (resetOnStart) ResetToFirstRun();
+            else Load();
+
+            return;
+        }
+
+        // Тестовый режим: первый вход в сессии инициализирует память «как в
+        // первый раз», а возврат из миссии продолжает уже накопленный прогресс.
+        if (resetOnStart || !sessionInitialized)
+        {
             ResetToFirstRun();
-        else
-            Load();
+            sessionInitialized = true;
+
+            return;
+        }
+
+        CurrentDay = sessionDay;
+        IntroSeen = sessionIntroSeen;
+        BriefingDone = sessionBriefingDone;
+
+        Log($"Сессия продолжена из памяти: day = {CurrentDay}, intro = {IntroSeen}, briefing = {BriefingDone}");
     }
 
     private void Load()
@@ -67,7 +108,19 @@ public class BunkerStoryProgress : MonoBehaviour
         IntroSeen = false;
         BriefingDone = false;
 
+        StoreSession();
+
         Log("Прогресс сброшен к первому запуску: day = 1, intro = false, briefing = false");
+    }
+
+    // Память сессии обновляется при каждом изменении прогресса, чтобы возврат
+    // из миссии в бункер видел уже пройденный брифинг и прожитые сутки.
+    private void StoreSession()
+    {
+        sessionDay = CurrentDay;
+        sessionIntroSeen = IntroSeen;
+        sessionBriefingDone = BriefingDone;
+        sessionInitialized = true;
     }
 
     // Увеличивает счётчик суток, сохраняет (если включено) и поднимает событие.
@@ -111,7 +164,9 @@ public class BunkerStoryProgress : MonoBehaviour
 
     private void Save()
     {
-        if (!persistProgress) return;
+        StoreSession();
+
+        if (!PersistProgress) return;
 
         PlayerPrefs.SetInt(DayKey, CurrentDay);
         PlayerPrefs.SetInt(IntroSeenKey, IntroSeen ? 1 : 0);

@@ -19,6 +19,20 @@ public static class MissionContext
 
     public static bool ReturnedFromMission { get; set; }
 
+    // При выключенном Domain Reload статические поля переживают перезапуск
+    // Play Mode. Новая сессия всегда начинается с пустого контекста миссии,
+    // чтобы в бункере не сработал возврат из прошлого прогона.
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetForNewSession()
+    {
+        Current = null;
+        SelectedDrone = null;
+        LastResult = MissionResult.None;
+        LastTimeElapsed = 0f;
+        LastTargetsDestroyed = 0;
+        ReturnedFromMission = false;
+    }
+
     public static void Begin(MissionDefinition mission, DroneConfig drone)
     {
         Current = mission;

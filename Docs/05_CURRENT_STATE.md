@@ -1,6 +1,6 @@
 # 05 — Текущее состояние проекта
 
-Дата аудита: **21.11.2026**. Обновлено: **22.11.2026** (унификация UI и вёрстка `MainMenu` / `Bunker(main)`); **25.11.2026** — ветка `bunker/story`: новый реквизит `BunkerStoryProps` в `Bunker(main)` (кровать, рация, радио), исправление субтитров и viewmodel-рука, а затем **замена примитивной руки на Mixamo-модель** с обрезанными клипами `WalkieReach` / `WalkieHold` (§17); **26.11.2026** — магазин-витрина дронов на рабочем столе `ComputerOS` (3D-сцена над деревянным столом, см. §3.7 в `02_SCENES_OVERVIEW.md`); **27.11.2026** — точка-прицел и часы рабочего стола (§20), затем часы встроены в правый край `TerminalFooter`, подсказка `Esc / E — выйти` перенесена в центр, прицел увеличен до 7 px (§21). **28.11.2026** — пакет исправлений бункера: время идёт в `ComputerOS`/«Миссиях»/магазине (`FreezesTime`), звук на паузе (`AudioListener.pause`), scaled-субтитры с `interrupt`, пауза запрещена во сне, свободные 360° и новое кадрирование витрины, бейдж «непрочитано» на `Btn_Missions`, пылинки и редкое мерцание двух ламп (§22). Оценка сделана по коду и ассетам (комментариев-маркеров `TODO/FIXME` в проекте **нет** — их искали по всем `.cs`).
+Дата аудита: **21.11.2026**. Обновлено: **22.11.2026** (унификация UI и вёрстка `MainMenu` / `Bunker(main)`); **25.11.2026** — ветка `bunker/story`: новый реквизит `BunkerStoryProps` в `Bunker(main)` (кровать, рация, радио), исправление субтитров и viewmodel-рука, а затем **замена примитивной руки на Mixamo-модель** с обрезанными клипами `WalkieReach` / `WalkieHold` (§17); **26.11.2026** — магазин-витрина дронов на рабочем столе `ComputerOS` (3D-сцена над деревянным столом, см. §3.7 в `02_SCENES_OVERVIEW.md`); **27.11.2026** — точка-прицел и часы рабочего стола (§20), затем часы встроены в правый край `TerminalFooter`, подсказка `Esc / E — выйти` перенесена в центр, прицел увеличен до 7 px (§21). **28.11.2026** — пакет исправлений бункера: время идёт в `ComputerOS`/«Миссиях»/магазине (`FreezesTime`), звук на паузе (`AudioListener.pause`), scaled-субтитры с `interrupt`, пауза запрещена во сне, свободные 360° и новое кадрирование витрины, бейдж «непрочитано» на `Btn_Missions`, пылинки и редкое мерцание двух ламп (§22); тогда же введён тестовый режим без сохранения прогресса (§23). Оценка сделана по коду и ассетам (комментариев-маркеров `TODO/FIXME` в проекте **нет** — их искали по всем `.cs`).
 
 ---
 
@@ -64,7 +64,7 @@
 
 ### Сквозные системы
 * ✅ FSM + шина `GameEvents` + единый контракт урона `IDamageable`.
-* ✅ Прогресс: `progress.json`, очки, лучшие времена, повторные прохождения, разблокировки.
+* ✅ Прогресс: `progress.json`, очки, лучшие времена, повторные прохождения, разблокировки. **С 28.11.2026** сохранения прогресса временно отключены единым флагом `ProgressPolicy.PersistProgress = false`: каждый запуск начинается «как в первый раз», внутри сессии прогресс живёт в памяти (см. §23).
 * ✅ Настройки: `settings.json` с версионированием и атомарной записью; применение на каждой сцене. Сброс возвращает дефолты `SettingsData` (включая `fpsMouseSensitivity` = 1.0 — было 1.67) и сразу проставляет `version = SchemaVersion` (**4**).
 * ✅ Аудит настроек (22.11.2026): `SchemaVersion 4` + `SettingsData.version = 4` (свежий объект не проходит миграцию); разрешение хранится в пикселях (`resolutionWidth/Height`, легаси `resolutionIndex` только для миграции); `windowMode` — единственный источник истины, `fullscreen` — производное зеркало; лимит FPS принудительно отключает VSync; Motion Blur исправлен (была инверсия + нулевая интенсивность) и ограничен бункером (`!SettingsScope.IsMission`); добавлен `Resources/Audio/MainMixer.mixer` (7 шин + Exposed Parameters), `AudioListener` в `MainMenu`, звук видео-фона выведен в шину `Music`, `duckOnMenus` реализован; `showInteractionHints` скрывает и нижнюю подсказку; счётчик FPS работает в `MainMenu`; кнопки меню/паузы/настроек и посадка на стул озвучены процедурными клипами.
 * ✅ Удалены 5 неиспользуемых настроек (22.11.2026): «Туман у дрона», «Дисторсия объектива», «Искажения РЭБ», «Усиление ПНВ» (вкладка «Графика», 17 → 13) и «Уменьшить опасные эффекты» (вкладка «Геймплей», 13 → 12). Из `SettingsData` убраны `graphics.droneFog`, `graphics.droneFogDensity`, `graphics.droneLensDistortion`, `graphics.ewVisualDistortion`, `graphics.nightVisionGain` и `gameplay.reduceDangerousEffects`; `EWReceiver.VisualScale` фиксирован в 1, шум РЭБ рисуется всегда. Старый `settings.json` читается без ошибок (ключи, которых нет в классе, игнорируются `JsonUtility`). Проверено в Play Mode: `MainMenu` и `Bunker(main)` — «Графика» 13 пунктов, «Геймплей» 12, переключение вкладок, изменение настроек и «Сброс» работают без ошибок. (Позже, в аудите настроек 22.11.2026, `SchemaVersion` поднят до 4 — см. §7.)
@@ -158,7 +158,7 @@
 
 ## 5. Риски при ближайших изменениях
 
-1. **Domain Reload / Enter Play Mode Options.** `GameStateMachine`, `MissionContext`, `EWService.BoundaryJamIntensity`, `ProgressService.data`, `SettingsService.Instance` — статические. При отключённом Domain Reload состояние протечёт между запусками; обнуления сейчас нет (`GameEvents.ClearAll()` не вызывается).
+1. **Domain Reload / Enter Play Mode Options.** `GameStateMachine`, `MissionContext`, `EWService.BoundaryJamIntensity`, `ProgressService.data`, `SettingsService.Instance` — статические. При отключённом Domain Reload состояние протечёт между запусками. **С 28.11.2026** прогресс защищён: `ProgressService`, `MissionContext` и `BunkerStoryProgress` обнуляют статику в `[RuntimeInitializeOnLoadMethod(SubsystemRegistration)]`; для `GameStateMachine`/`EWService` обнуления по-прежнему нет (`GameEvents.ClearAll()` не вызывается).
 2. **Удаление «лишних» сцен.** `SceneLoader.IsSceneInBuildSettings` ищет по имени — дыры в индексах безопасны, но `SampleScene` и `TerrainDemoScene` надо убрать из Build Settings, иначе они останутся загружаемыми.
 3. **Правка `DroneConfig`.** На него завязаны геймплей, HUD, РЭБ и ПНВ. Удаление «бомбовых» полей сломает `DropHUD`/`DroppedBomb` — удалять нужно вместе.
 4. **Правка UI-префабов.** Editor-билдеры (`MissionSelectPanelBuilder`, `SettingsPanelPrefabBuilder`) могут перезаписать ручные изменения: сначала правьте билдер, потом префаб.
@@ -1099,4 +1099,55 @@ Play Mode, поза `WalkieHold`, время заморожено (`Time.timeSca
 * Мерцание рандомное; в одном прогоне серия может не попасть в короткое окно наблюдения. Контракт (база, диапазон, возврат) проверен вызовом `StartSeries()`/`FinishSeries()`.
 * Пылинки используют `Sprites/Default` (как процедурные винты витрины): шейдер уже проверен в этом проекте и не даёт «розового» материала в URP.
 * Правки футера паузы, `MissionSelectPanel` и кадрирования витрины внесены в сцену напрямую (без отдельного билдера) — значения зафиксированы здесь и в `02` §3.9.
+
+---
+
+## 23. Тестовый режим без сохранения прогресса (28.11.2026)
+
+Задача: каждый новый запуск игры или Play Mode начинается «как при первом входе» — «Тренировка» и остальные миссии не пройдены, день 1, рация активна, брифинг не пройден. При этом прогресс внутри одной сессии сохраняется, настройки игрока не сбрасываются, а сама система сохранений возвращается одним флагом.
+
+### 23.1 Найденные источники прогресса
+
+| Источник | Что хранил | Было |
+|---|---|---|
+| `Assets/Scripts/Data/ProgressService.cs` | `progress.json` в `Application.persistentDataPath`: `completedMissionIds`, `unlockedMissionIds`, `totalScore`, `records[]`; статический кэш `data` | `Load()` читал файл всегда, `Save()` писал всегда. В `%LocalLow%\DefaultCompany\DroneSimulator\progress.json` лежал старый хвост: `training_mission` пройдена, `totalScore = 700`, 4 прохождения |
+| `Assets/Scripts/Data/MissionContext.cs` | статика `Current`, `SelectedDrone`, `LastResult`, `LastTimeElapsed`, `LastTargetsDestroyed`, `ReturnedFromMission` | жила между сценами (нужно для дебрифа), но при выключенном Domain Reload могла протечь в следующий запуск |
+| `Assets/Scripts/Interaction/BunkerStoryProgress.cs` | `CurrentDay`, `IntroSeen`, `BriefingDone`; `PlayerPrefs`: `BunkerStory.Day/IntroSeen/BriefingDone` | `persistProgress = false` сбрасывал прогресс **на каждом входе в сцену**, поэтому возврат из «Тренировки» обнулял день и брифинг |
+| `Assets/Scripts/Interaction/DesktopIconBadge.cs` | бейдж «непрочитано» на `ComputerOS/Btn_Missions` | своё состояние (`acknowledgedDay`, `briefingAcknowledged`) не сохранялось, выводится из сюжетного прогресса |
+| `Assets/Scripts/MainMenu/SettingsService.cs` | `settings.json` — настройки игрока | **не трогались** (прямой запрет задачи) |
+
+Запись результата миссий идёт только через `MissionController.EndMission → ProgressService.RecordResult` (входы: `TrainingManager`, `AmbushMissionDirector`), поэтому одного флага в `ProgressService` достаточно для всех миссий. `PlayerPrefs` во всём проекте используется только в `BunkerStoryProgress`; ScriptableObject-ассеты прогресс не хранят.
+
+### 23.2 Что сделано
+
+| Файл | Изменение |
+|---|---|
+| `Assets/Scripts/Data/ProgressPolicy.cs` (новый) | Единый флаг `public static readonly bool PersistProgress = false;`. `true` — вернуть сохранения. `settings.json` не затрагивает |
+| `ProgressService.cs` | при `false`: `Load()` не читает файл и возвращает пустой `SaveData`, `Save()` сразу выходит, `ResetProgress()` только чистит память и файл; `[RuntimeInitializeOnLoadMethod(SubsystemRegistration)]` обнуляет `data` и удаляет устаревший `progress.json`, пишет одну строку в лог |
+| `MissionContext.cs` | `[RuntimeInitializeOnLoadMethod(SubsystemRegistration)]` обнуляет всю статику новой сессии, включая `ReturnedFromMission` |
+| `BunkerStoryProgress.cs` | память сессии в статике (`sessionDay/sessionIntroSeen/sessionBriefingDone/sessionInitialized`) + сброс её в `SubsystemRegistration`; `PersistProgress => persistProgress && ProgressPolicy.PersistProgress`; первый вход в сессии — «как в первый раз» и чистка `BunkerStory.*`, повторный вход (возврат из миссии) — продолжение; `PlayerPrefs` только при включённых сохранениях |
+
+Поведение: `Boot → Bunker(main) → PreparingDemo → Bunker(main)` внутри одного запуска засчитывает «Тренировку» и сохраняет день/брифинг; `Stop → Play` (или перезапуск билда) снова даёт день 1, непройденный брифинг, звенящую рацию и «Тренировку» без статуса «пройдена». `settings.json` читается/пишется как раньше.
+
+**Как включить сохранения обратно:** `ProgressPolicy.PersistProgress = true` в `Assets/Scripts/Data/ProgressPolicy.cs` (и, при необходимости, `persistProgress = true` у `BunkerStoryProgress` в сцене `Bunker(main)`). Больше ничего править не нужно.
+
+### 23.3 Проверка (Play Mode, 28.11.2026)
+
+| Шаг | Результат |
+|---|---|
+| Компиляция | Консоль — **0 ошибок** |
+| Первый вход | `progress.json` удалён при старте; до бункера `IsCompleted(training_mission) = false`, `totalScore = 0`, `records = 0`; ключи `BunkerStory.*` отсутствуют (`-1`) |
+| `Bunker(main)` | `state = Gameplay`, `CurrentDay = 1`, `IntroSeen = false`, `BriefingDone = false`, `PersistProgress = false`; после интро `IntroSeen = true`, рация звонит (`IsRinging = true`), часы `06:04` |
+| Завершение «Тренировки» в памяти | `RecordResult(Success, 120 c, 3 цели)` → `IsCompleted = true`, `totalScore = 175`, `attempts = 1`; `File.Exists(progress.json) = false` — на диск ничего не записалось |
+| Возврат в бункер (та же сессия) | после перезагрузки сцены `CurrentDay = 2`, `BriefingDone = true`, рация молчит, «Тренировка» остаётся пройденной, файла нет |
+| `Stop → Play` | `IsCompleted = false`, `totalScore = 0`, `records = 0`, `ReturnedFromMission = false`, файла нет; в бункере снова день 1, брифинг не пройден, рация звонит |
+| Настройки | `settings.json` не изменён: `fpsMouseSensitivity = 0.3043`, `masterVolume = 1.0`, `qualityLevel = 5`, `showFpsCounter = true` |
+| Консоль после Play | **0 ошибок** |
+
+### 23.4 Известные нюансы
+
+* `DesktopIconBadge.acknowledgedDay` — состояние UI текущей сцены, а не сохранённый прогресс: после возврата из миссии бейдж может снова подсветиться за уже просмотренный день. Если это станет мешать, его состояние можно так же перенести в статику сессии.
+* В режиме без сохранений редакторная проверка `Tools ▸ DroneSimulator ▸ Missions ▸ 1. Validate Mission Gating` видит пустой прогресс (это ожидаемо: она симулирует списки в памяти и ничего не пишет).
+* `GameStateMachine` и `EWService.BoundaryJamIntensity` остаются статическими без сброса; при выключенном Domain Reload их состояние по-прежнему может протечь — это вне рамок задачи о прогрессе.
+
 
