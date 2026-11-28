@@ -58,9 +58,15 @@ namespace DroneSimulator.Settings
         public float musicVolume = 1f;
         public float sfxVolume = 1f;
         public float motorsVolume = 1f;
+        public float vehiclesVolume = 1f;
+        public float explosionsVolume = 1f;
+        public float ambienceVolume = 1f;
         public float ewVolume = 1f;
         public float uiVolume = 1f;
+        public float radioVolume = 1f;
         public float voiceVolume = 1f;
+        // Имя поля оставлено ради совместимости со старым settings.json.
+        // Семантика: приглушать музыку на паузе (в меню музыка не глушится).
         public bool duckOnMenus = true;
         public bool monoMode = false;
         public bool muteOnSignalLoss = false;

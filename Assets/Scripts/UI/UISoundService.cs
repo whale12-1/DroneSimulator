@@ -2,14 +2,13 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
-// Клики интерфейса: звук на 2D-AudioSource, маршрутизированный в шину UI,
-// чтобы ползунок "Интерфейс" реально влиял на громкость.
+// Клики интерфейса идут через AudioService (шина UI), поэтому ползунок
+// "Интерфейс" реально влияет на громкость, а клики слышны на паузе
+// (AudioListener.pause = true) за счёт ignoreListenerPause.
 public static class UISoundService
 {
-    private const string HostName = "UISoundHost";
-    private const float ClickVolume = 0.45f;
+    private const float FallbackClickVolume = 0.45f;
 
-    private static AudioSource source;
     private static readonly List<Button> boundButtons = new List<Button>();
 
     // Идемпотентно подписывает все Button в иерархии root на клик.
@@ -34,30 +33,20 @@ public static class UISoundService
 
     public static void PlayClick()
     {
-        AudioSource audio = EnsureSource();
-        if (audio == null) return;
+        AudioService service = AudioService.EnsureInstance();
+        if (service == null) return;
 
-        audio.PlayOneShot(ProceduralClips.Click(), ClickVolume);
-    }
+        SoundLibrary library = SoundLibrary.LoadDefault();
+        AudioCue cue = library != null ? library.UiClick : null;
 
-    private static AudioSource EnsureSource()
-    {
-        if (source != null) return source;
+        if (cue != null && cue.HasClips)
+        {
+            service.Play2D(cue);
+            return;
+        }
 
-        GameObject host = new GameObject(HostName);
-        Object.DontDestroyOnLoad(host);
-
-        source = host.AddComponent<AudioSource>();
-        source.playOnAwake = false;
-        source.loop = false;
-        source.spatialBlend = 0f;
-        source.volume = 1f;
-        source.outputAudioMixerGroup = AudioBus.UI;
-
-        // Клики UI должны быть слышны и при AudioListener.pause = true (пауза игры).
-        source.ignoreListenerPause = true;
-
-        return source;
+        // Заглушка, пока нет сэмпла: процедурный клик, но уже через сервис и шину UI.
+        service.Play2D(ProceduralClips.Click(), AudioChannel.UI, FallbackClickVolume, 1f, ignoreListenerPause: true);
     }
 
     // Кнопки, пересозданные вместе со сценой/строками настроек, ссылаются на

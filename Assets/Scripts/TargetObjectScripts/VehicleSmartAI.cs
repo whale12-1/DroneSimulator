@@ -16,7 +16,7 @@ public class VehicleSmartAI : MonoBehaviour
 
     [Header("Стрельба (Particle System)")]
     [SerializeField] private ParticleSystem cannonParticleSystem; // Система частиц трассеров/пуль
-    [SerializeField] private AudioSource shootAudioSource;
+    [SerializeField] private AudioCue shootCue;                  // Звук очереди (data-driven, без AudioClip в коде)
     [SerializeField] private float fireRate = 0.1f;               // Пауза между выстрелами (0.1 = 600 выстрелов/мин)
     [SerializeField] private float maxFireAngle = 10f;              // Допустимый угол погрешности прицела для начала огня
     [SerializeField] private float bulletSpeed = 300f;            // Скорость пули (должна совпадать с Start Speed в ParticleSystem)
@@ -41,7 +41,6 @@ public class VehicleSmartAI : MonoBehaviour
             {
                 //Debug.LogWarning("[AI Debug] Цель НЕ найдена! Проверьте LayerMask и Collider на дроне.");
             }
-            StopShooting();
             return;
         }
 
@@ -189,21 +188,14 @@ public class VehicleSmartAI : MonoBehaviour
 
                 cannonParticleSystem.Emit(emitParams, 1);
 
-                if (shootAudioSource != null && shootAudioSource.clip != null)
+                if (shootCue != null)
                 {
-                    shootAudioSource.PlayOneShot(shootAudioSource.clip);
+                    AudioService service = AudioService.Instance;
+                    if (service != null) service.Play3D(shootCue, fireOrigin);
                 }
 
                 nextFireTime = Time.time + fireRate;
             }
-        }
-    }
-
-    private void StopShooting()
-    {
-        if (shootAudioSource != null && shootAudioSource.isPlaying && shootAudioSource.loop)
-        {
-            shootAudioSource.Stop();
         }
     }
 

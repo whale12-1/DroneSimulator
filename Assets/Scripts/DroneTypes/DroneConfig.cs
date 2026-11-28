@@ -31,6 +31,12 @@ public class DroneConfig : ScriptableObject
              "Для 2 кг БЧ FPV: 1.5–2 м гарантированно выводят из строя шину, ходовую и оптику.")]
     public float splashLethalRadius = 0f;
     public GameObject explosionPrefab;
+
+    [Tooltip("Data-driven звук взрыва (AudioCue). Приоритетнее legacy-поля explosionSound: " +
+             "клипы/разброс/шину микшера настраивают в инспекторе, без правок кода.")]
+    public AudioCue explosionCue;
+
+    [Tooltip("Легаси-поле: используется, только если explosionCue пуст.")]
     public AudioClip explosionSound;
 
     [Header("2. Условия Детонации и Взрывателя")]

@@ -142,6 +142,13 @@ public class DroneFlightController : MonoBehaviour
 
     [Header("Арминг (Заведение мотора)")]
     public bool isMotorStarted = false;
+
+    /// <summary>Мотор заведён (арминг). Только для подписчиков (звук/эффекты) — логика полёта не меняется.</summary>
+    public event System.Action MotorArmed;
+
+    /// <summary>Мотор остановлен / борт выключен. Флаг isMotorStarted не сбрасывается.</summary>
+    public event System.Action MotorDisarmed;
+
     [Tooltip("Газ, который выставляется мгновенно при заводе моторов: без «ползучего» набора с 0.0. Ориентир 0.35–0.42.")]
     [SerializeField, Range(0f, 0.6f)] private float armInitialThrottle = 0.38f;
     public float invulnerabilityTime = 4f;
@@ -164,6 +171,13 @@ public class DroneFlightController : MonoBehaviour
     {
         // Блокируем курсор при старте игры
         LockCursor(true);
+    }
+
+    private void OnDisable()
+    {
+        // Флаг isMotorStarted не сбрасываем: логика арминга прежняя. Событие нужно
+        // звуку, чтобы погасить лупы и проиграть дизарминг при выключении борта.
+        if (isMotorStarted) MotorDisarmed?.Invoke();
     }
 
     public void ApplyDroneProfile()
@@ -235,6 +249,7 @@ public class DroneFlightController : MonoBehaviour
                 isMotorStarted = true;
                 currentInvulnTimer = invulnerabilityTime;
                 ArmMotors();
+                MotorArmed?.Invoke();
                 Debug.Log("[ДРОН] Мотор заведен! Неуязвимость на 4 секунды.");
             }
             else

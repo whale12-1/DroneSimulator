@@ -7,6 +7,10 @@ public class HimarsStrike : MonoBehaviour
     [SerializeField] private VehiclePatrol himarsPatrol;
     [SerializeField] private VehicleHealth himarsHealth; // <--- ДОБАВИЛИ
 
+    [Header("Звук")]
+    [Tooltip("Cue пуска ракеты. Пустой cue безопасен — сервис просто пропустит звук.")]
+    [SerializeField] private AudioCue launchCue;
+
     [Header("Стрельба")]
     [SerializeField] private GameObject rocketVFX;
     [SerializeField] private Transform spawnPoint;
@@ -43,6 +47,13 @@ public class HimarsStrike : MonoBehaviour
                 GameObject rocket = Instantiate(rocketVFX, spawnPoint.position, spawnPoint.rotation);
                 Destroy(rocket, 5f);
             }
+
+            if (launchCue != null && spawnPoint != null)
+            {
+                AudioService service = AudioService.Instance;
+                if (service != null) service.Play3D(launchCue, spawnPoint.position);
+            }
+
             yield return new WaitForSeconds(delayBetweenRockets);
         }
 

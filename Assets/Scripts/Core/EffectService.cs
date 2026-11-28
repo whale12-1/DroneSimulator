@@ -1,14 +1,14 @@
 using UnityEngine;
 
+/// <summary>
+/// Фасад для эффектов и одноразовых звуков.
+///
+/// Звук больше не держит собственный пул: воспроизведение и пулинг живут в AudioService
+/// (2D/3D голоса, лимиты, микшер, «переживание» уничтожения объекта). Здесь остались
+/// только совместимые методы для существующих вызовов и спавн VFX.
+/// </summary>
 public static class EffectService
 {
-    private const int PoolSize = 16;
-    private const string PoolName = "EffectAudioPool";
-
-    private static AudioSource[] pool;
-    private static Transform poolRoot;
-    private static int cursor;
-
     public static void Spawn(GameObject prefab, Vector3 position, Quaternion rotation)
     {
         if (prefab == null) return;
@@ -20,68 +20,27 @@ public static class EffectService
         Spawn(prefab, position, Quaternion.identity);
     }
 
+    /// <summary>Data-driven звук в точке мира. Возвращает false, если cue пуст или сервис недоступен.</summary>
+    public static bool PlayCue(AudioCue cue, Vector3 position, float volumeScale = 1f)
+    {
+        if (cue == null) return false;
+
+        AudioService service = AudioService.EnsureInstance();
+        if (service == null) return false;
+
+        return service.Play3D(cue, position, volumeScale);
+    }
+
+    /// <summary>Legacy-путь для готового клипа (процедурные заглушки).</summary>
     public static void PlaySound(AudioClip clip, Vector3 position, float volume = 1f)
     {
         if (clip == null) return;
 
-        EnsurePool();
+        AudioService service = AudioService.EnsureInstance();
+        if (service != null && service.Play3D(clip, position, AudioChannel.Sfx, volume)) return;
 
-        if (pool == null)
-        {
-            AudioSource.PlayClipAtPoint(clip, position, Mathf.Clamp01(volume));
-            return;
-        }
-
-        AudioSource source = NextSource();
-        source.transform.position = position;
-        source.clip = clip;
-        source.pitch = 1f;
-        source.volume = Mathf.Clamp01(volume);
-        source.Play();
-    }
-
-    private static void EnsurePool()
-    {
-        if (pool != null && pool.Length > 0 && pool[0] != null) return;
-
-        GameObject root = new GameObject(PoolName);
-        Object.DontDestroyOnLoad(root);
-
-        poolRoot = root.transform;
-        pool = new AudioSource[PoolSize];
-        cursor = 0;
-
-        for (int i = 0; i < PoolSize; i++)
-        {
-            GameObject voice = new GameObject("Voice" + i);
-            voice.transform.SetParent(poolRoot, false);
-
-            AudioSource source = voice.AddComponent<AudioSource>();
-            source.playOnAwake = false;
-            source.spatialBlend = 1f;
-            source.dopplerLevel = 0f;
-            source.rolloffMode = AudioRolloffMode.Linear;
-            source.minDistance = 5f;
-            source.maxDistance = 300f;
-            source.outputAudioMixerGroup = AudioBus.Sfx;
-
-            pool[i] = source;
-        }
-    }
-
-    private static AudioSource NextSource()
-    {
-        for (int i = 0; i < pool.Length; i++)
-        {
-            int index = (cursor + i) % pool.Length;
-            if (pool[index].isPlaying) continue;
-
-            cursor = (index + 1) % pool.Length;
-            return pool[index];
-        }
-
-        AudioSource fallback = pool[cursor];
-        cursor = (cursor + 1) % pool.Length;
-        return fallback;
+        // Последний фолбэк: сервис недоступен (например, вызов из edit-mode теста).
+        AudioSource.PlayClipAtPoint(clip, position, Mathf.Clamp01(volume));
     }
 }
+

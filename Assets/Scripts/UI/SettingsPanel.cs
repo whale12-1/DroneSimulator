@@ -345,11 +345,15 @@ public class SettingsPanel : UIScreen
             MakeSlider("master", "Общая громкость", 0f, 1f, false, "P0", () => a.masterVolume, v => a.masterVolume = v),
             MakeSlider("music", "Музыка", 0f, 1f, false, "P0", () => a.musicVolume, v => a.musicVolume = v),
             MakeSlider("sfx", "Эффекты", 0f, 1f, false, "P0", () => a.sfxVolume, v => a.sfxVolume = v),
-            MakeSlider("motors", "Моторы дрона", 0f, 1f, false, "P0", () => a.motorsVolume, v => a.motorsVolume = v),
+            MakeSlider("motors", "Дроны (моторы)", 0f, 1f, false, "P0", () => a.motorsVolume, v => a.motorsVolume = v),
+            MakeSlider("vehicles", "Техника", 0f, 1f, false, "P0", () => a.vehiclesVolume, v => a.vehiclesVolume = v),
+            MakeSlider("explosions", "Взрывы и попадания", 0f, 1f, false, "P0", () => a.explosionsVolume, v => a.explosionsVolume = v),
+            MakeSlider("ambience", "Окружение", 0f, 1f, false, "P0", () => a.ambienceVolume, v => a.ambienceVolume = v),
             MakeSlider("ew", "РЭБ / помехи", 0f, 1f, false, "P0", () => a.ewVolume, v => a.ewVolume = v),
             MakeSlider("ui", "Интерфейс", 0f, 1f, false, "P0", () => a.uiVolume, v => a.uiVolume = v),
+            MakeSlider("radio", "Радио", 0f, 1f, false, "P0", () => a.radioVolume, v => a.radioVolume = v),
             MakeSlider("voice", "Голос инструктора", 0f, 1f, false, "P0", () => a.voiceVolume, v => a.voiceVolume = v),
-            MakeToggle("duck", "Приглушать при меню", () => a.duckOnMenus, v => a.duckOnMenus = v),
+            MakeToggle("duck", "Приглушать музыку на паузе", () => a.duckOnMenus, v => a.duckOnMenus = v),
         };
     }
 

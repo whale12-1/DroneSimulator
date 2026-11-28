@@ -65,6 +65,10 @@ public class VehicleModule : MonoBehaviour, IDamageable
             damageAfterArmor = Mathf.Max(damageAfterArmor, rawDamage * ArmorModel.DeflectorStructuralShare);
 
         currentHealth -= damageAfterArmor;
+
+        // Звук попадания: модуль сам сообщает, броня это или мангал (IsJetDeflector).
+        GameEvents.RaiseModuleHit(this, damageAfterArmor, hitPoint, isSplash);
+
         if (currentHealth <= 0)
         {
             currentHealth = 0;

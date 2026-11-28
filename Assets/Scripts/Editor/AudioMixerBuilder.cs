@@ -11,15 +11,22 @@ public static class AudioMixerBuilder
     private const string MixerFolder = "Assets/Resources/Audio";
     private const string MixerPath = "Assets/Resources/Audio/MainMixer.mixer";
 
-    private static readonly string[] RootGroups = { "Music", "SFX", "UI", "Voice" };
-    private static readonly string[] SfxGroups = { "DroneMotors", "EW" };
+    private static readonly string[] RootGroups = { "Music", "SFX", "UI", "Voice", "Ambience", "Radio" };
+
+    // Подгруппы SFX. Старые DroneMotors/EW остаются в микшере как легаси,
+    // но новые звуки маршрутизируются сюда (см. AudioBus.Get(AudioChannel)).
+    private static readonly string[] SfxGroups = { "SFX_Drones", "SFX_Vehicles", "SFX_Explosions" };
 
     private static readonly string[][] ExposedParameters =
     {
         new[] { "Master", AudioBus.MasterParameter },
         new[] { "Music", AudioBus.MusicParameter },
         new[] { "SFX", AudioBus.SfxParameter },
-        new[] { "DroneMotors", AudioBus.MotorsParameter },
+        new[] { "SFX_Drones", AudioBus.DronesParameter },
+        new[] { "SFX_Vehicles", AudioBus.VehiclesParameter },
+        new[] { "SFX_Explosions", AudioBus.ExplosionsParameter },
+        new[] { "Ambience", AudioBus.AmbienceParameter },
+        new[] { "Radio", AudioBus.RadioParameter },
         new[] { "EW", AudioBus.EwParameter },
         new[] { "UI", AudioBus.UiParameter },
         new[] { "Voice", AudioBus.VoiceParameter }
@@ -60,10 +67,19 @@ public static class AudioMixerBuilder
             return;
         }
 
-        object sfxGroup = EnsureGroup(controllerType, groupType, controller, masterGroup, "SFX");
-        EnsureGroup(controllerType, groupType, controller, masterGroup, "Music");
-        EnsureGroup(controllerType, groupType, controller, masterGroup, "UI");
-        EnsureGroup(controllerType, groupType, controller, masterGroup, "Voice");
+        object sfxGroup = null;
+
+        foreach (string groupName in RootGroups)
+        {
+            object group = EnsureGroup(controllerType, groupType, controller, masterGroup, groupName);
+            if (groupName == "SFX") sfxGroup = group;
+        }
+
+        if (sfxGroup == null)
+        {
+            Debug.LogError("[AudioMixerBuilder] Группа SFX не найдена — подгруппы SFX_* не созданы.");
+            return;
+        }
 
         foreach (string groupName in SfxGroups)
             EnsureGroup(controllerType, groupType, controller, sfxGroup, groupName);
@@ -94,7 +110,7 @@ public static class AudioMixerBuilder
             return;
         }
 
-        string[] expectedGroups = { "Master", "Music", "SFX", "DroneMotors", "EW", "UI", "Voice" };
+        string[] expectedGroups = { "Master", "Music", "SFX", "SFX_Drones", "SFX_Vehicles", "SFX_Explosions", "Ambience", "Radio", "EW", "UI", "Voice" };
 
         foreach (string groupName in expectedGroups)
         {
@@ -105,7 +121,9 @@ public static class AudioMixerBuilder
         string[] expectedParameters =
         {
             AudioBus.MasterParameter, AudioBus.MusicParameter, AudioBus.SfxParameter,
-            AudioBus.MotorsParameter, AudioBus.EwParameter, AudioBus.UiParameter, AudioBus.VoiceParameter
+            AudioBus.DronesParameter, AudioBus.VehiclesParameter, AudioBus.ExplosionsParameter,
+            AudioBus.AmbienceParameter, AudioBus.RadioParameter,
+            AudioBus.EwParameter, AudioBus.UiParameter, AudioBus.VoiceParameter
         };
 
         foreach (string parameter in expectedParameters)
@@ -138,6 +156,59 @@ public static class AudioMixerBuilder
         LogExposedParametersFromFile();
 
         Debug.Log($"<color=lime>[AudioMixerBuilder]</color> Проверка микшера завершена: {mixer.name}.");
+    }
+
+    /// <summary>
+    /// Удаляет легаси-группу DroneMotors и её Exposed-параметр (MotorsVolume).
+    /// Запускать только после миграции префабов на AudioChannel/SFX_Drones.
+    /// </summary>
+    [MenuItem("Tools/DroneSimulator/Impact/5. Remove Legacy Drone Group", false, 204)]
+    public static void RemoveLegacyDroneGroup()
+    {
+        Type controllerType = FindType("UnityEditor.Audio.AudioMixerController");
+        Type groupType = FindType("UnityEditor.Audio.AudioMixerGroupController");
+
+        if (controllerType == null || groupType == null)
+        {
+            Debug.LogError("[AudioMixerBuilder] Внутренние типы Unity не найдены — удаление отменено.");
+            return;
+        }
+
+        object controller = LoadController(controllerType);
+        if (controller == null)
+        {
+            Debug.LogWarning("[AudioMixerBuilder] Микшер не найден — удаление легаси-группы отменено.");
+            return;
+        }
+
+        object group = FindGroup(controllerType, groupType, controller, null, "DroneMotors");
+        if (group == null)
+        {
+            Debug.Log("[AudioMixerBuilder] Легаси-группы DroneMotors нет — нечего удалять.");
+            return;
+        }
+
+        MethodInfo removeExposed = GetInstanceMethod(controllerType, "RemoveExposedParametersContainedInGroup", 1);
+        MethodInfo deleteGroups = GetInstanceMethod(controllerType, "DeleteGroups", 1);
+
+        if (removeExposed == null || deleteGroups == null)
+        {
+            Debug.LogError("[AudioMixerBuilder] Нет доступа к RemoveExposedParametersContainedInGroup / DeleteGroups.");
+            return;
+        }
+
+        removeExposed.Invoke(controller, new[] { group });
+
+        Array groups = Array.CreateInstance(groupType, 1);
+        groups.SetValue(group, 0);
+        deleteGroups.Invoke(controller, new object[] { groups });
+
+        EditorUtility.SetDirty((UnityEngine.Object)controller);
+        AssetDatabase.SaveAssets();
+        AssetDatabase.ImportAsset(MixerPath, ImportAssetOptions.ForceUpdate);
+
+        Debug.Log("<color=lime>[AudioMixerBuilder]</color> Легаси-группа DroneMotors и MotorsVolume удалены.");
+        VerifyMixer();
     }
 
     private static void SetGroupVolumes(Type controllerType, Type groupType, object controller)

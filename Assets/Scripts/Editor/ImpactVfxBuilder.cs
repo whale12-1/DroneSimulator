@@ -44,8 +44,9 @@ public static class ImpactVfxBuilder
         GameObject explosionPrefab = BuildExplosionPrefab(flashMaterial, smokeMaterial);
         GameObject bombPrefab = BuildBombPrefab(bombMaterial, explosionPrefab);
         AudioClip explosionClip = BuildExplosionClip();
+        AudioCue explosionCue = AssetDatabase.LoadAssetAtPath<AudioCue>("Assets/Audio/Cues/Explosion_FPV.asset");
 
-        int assigned = AssignToDroneConfigs(explosionPrefab, bombPrefab, explosionClip);
+        int assigned = AssignToDroneConfigs(explosionPrefab, bombPrefab, explosionClip, explosionCue);
         int bombFields = AssignBombVfx(explosionPrefab);
 
         AssetDatabase.SaveAssets();
@@ -483,7 +484,7 @@ public static class ImpactVfxBuilder
         importer.SaveAndReimport();
     }
 
-    private static int AssignToDroneConfigs(GameObject explosionPrefab, GameObject bombPrefab, AudioClip explosionClip)
+    private static int AssignToDroneConfigs(GameObject explosionPrefab, GameObject bombPrefab, AudioClip explosionClip, AudioCue explosionCue)
     {
         int updated = 0;
 
@@ -500,6 +501,11 @@ public static class ImpactVfxBuilder
             SetObject(serialized, "explosionPrefab", explosionPrefab);
             SetObject(serialized, "bombPrefab", bombPrefab);
             SetObject(serialized, "explosionSound", explosionClip);
+
+            // Cue не перезаписываем пустым значением: ручную настройку звука
+            // в инспекторе повторный запуск инструмента не должен стирать.
+            if (explosionCue != null) SetObject(serialized, "explosionCue", explosionCue);
+
             serialized.ApplyModifiedPropertiesWithoutUndo();
 
             EditorUtility.SetDirty(config);

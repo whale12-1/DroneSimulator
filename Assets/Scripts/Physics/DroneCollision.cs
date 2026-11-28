@@ -170,7 +170,14 @@ public class DroneCollision : MonoBehaviour, IPrimaryActionHandler
         SpawnReconDrone(contactPoint);
 
         EffectService.Spawn(config?.explosionPrefab, contactPoint);
-        EffectService.PlaySound(config?.explosionSound, contactPoint);
+
+        // Приоритет — data-driven cue (шина SFX_Explosions, рандом тона/громкости),
+        // legacy-клип остаётся фолбэком для старых конфигов.
+        AudioCue explosionCue = config != null ? config.explosionCue : null;
+        if (!EffectService.PlayCue(explosionCue, contactPoint))
+        {
+            EffectService.PlaySound(config?.explosionSound, contactPoint);
+        }
 
         GameEvents.RaiseExplosion(new ExplosionEventData(contactPoint, SplashRadius, SplashDamage, CurrentWarhead, gameObject));
         GameEvents.RaiseDroneExploded(contactPoint, this);

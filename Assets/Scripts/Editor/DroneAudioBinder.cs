@@ -4,6 +4,9 @@ using UnityEngine;
 public static class DroneAudioBinder
 {
     private const string DroneFolder = "Assets/Prefabs/Drones";
+    private const string StrikeSetPath = "Assets/Audio/Cues/Drones/StrikeDroneAudio.asset";
+    private const string ReconSetPath = "Assets/Audio/Cues/Drones/ReconDroneAudio.asset";
+    private const string EWCuePath = "Assets/Audio/Cues/Drones/DroneEWNoise.asset";
 
     [MenuItem("Tools/DroneSimulator/Impact/2. Attach Drone Audio Sources", false, 201)]
     public static void AttachDroneAudio()
@@ -15,8 +18,8 @@ public static class DroneAudioBinder
         }
 
         string[] guids = AssetDatabase.FindAssets("t:Prefab", new[] { DroneFolder });
-        int motors = 0;
-        int ew = 0;
+        int controllers = 0;
+        int ewControllers = 0;
         int processed = 0;
 
         foreach (string guid in guids)
@@ -25,16 +28,17 @@ public static class DroneAudioBinder
             if (!path.EndsWith(".prefab")) continue;
 
             processed++;
-            BindPrefab(path, ref motors, ref ew);
+            BindPrefab(path, ref controllers, ref ewControllers);
         }
 
         AssetDatabase.SaveAssets();
         AssetDatabase.Refresh();
 
-        Debug.Log($"<color=lime>[DroneAudioBinder]</color> Обработано префабов: {processed}. Добавлено DroneMotorAudio: {motors}, EWAudio: {ew}.");
+        Debug.Log($"<color=lime>[DroneAudioBinder]</color> Обработано префабов: {processed}. " +
+                  $"Добавлено DroneAudioController: {controllers}, DroneEWAudio: {ewControllers}.");
     }
 
-    private static void BindPrefab(string path, ref int motorsCount, ref int ewCount)
+    private static void BindPrefab(string path, ref int controllers, ref int ewControllers)
     {
         GameObject root = PrefabUtility.LoadPrefabContents(path);
         if (root == null)
@@ -45,83 +49,110 @@ public static class DroneAudioBinder
 
         bool changed = false;
 
-        if (root.GetComponent<DroneMotorAudio>() == null)
+        // 1. Старые компоненты убираем: звук теперь живёт на AudioService.
+        //    Ищем по имени типа, чтобы биндер компилировался и после удаления старых скриптов.
+        foreach (MonoBehaviour behaviour in root.GetComponentsInChildren<MonoBehaviour>(true))
         {
-            AudioSource source = root.GetComponent<AudioSource>();
-            if (source == null) source = root.AddComponent<AudioSource>();
-            ConfigureMotorSource(source);
+            if (behaviour == null) continue;
 
-            DroneMotorAudio motorAudio = root.AddComponent<DroneMotorAudio>();
-            AssignField(motorAudio, "motors", root.GetComponent<DroneMotors>());
-            AssignField(motorAudio, "flightController", root.GetComponent<DroneFlightController>());
+            string typeName = behaviour.GetType().Name;
+            if (typeName != "DroneMotorAudio" && typeName != "EWAudio") continue;
 
+            Object.DestroyImmediate(behaviour);
             changed = true;
-            motorsCount++;
-
-            Debug.Log($"[DroneAudioBinder] {path}: добавлен DroneMotorAudio на корень.");
         }
 
-        Camera[] cameras = root.GetComponentsInChildren<Camera>(true);
-
-        if (cameras.Length == 0)
+        // 2. Корень: DroneAudioController + набор по роли борта.
+        DroneAudioController controller = root.GetComponent<DroneAudioController>();
+        if (controller == null)
         {
-            Debug.Log($"[DroneAudioBinder] {path}: камера не найдена (префаб-вариант или без камеры) — EWAudio не добавлен.");
+            controller = root.AddComponent<DroneAudioController>();
+            changed = true;
+            controllers++;
+            Debug.Log($"[DroneAudioBinder] {path}: добавлен DroneAudioController.");
+        }
+
+        if (AssignField(controller, "motors", root.GetComponent<DroneMotors>())) changed = true;
+        if (AssignField(controller, "flightController", root.GetComponent<DroneFlightController>())) changed = true;
+        if (AssignField(controller, "audioSet", ResolveDroneSet(path, root))) changed = true;
+
+        // 3. Камера с EWReceiver: DroneEWAudio (2D-шум помех).
+        Camera[] cameras = root.GetComponentsInChildren<Camera>(true);
+        Camera camera = cameras.Length > 0 ? cameras[0] : null;
+
+        if (camera == null)
+        {
+            Debug.Log($"[DroneAudioBinder] {path}: камера не найдена — DroneEWAudio не добавлен.");
         }
         else
         {
-            Camera camera = cameras[0];
             EWReceiver receiver = camera.GetComponent<EWReceiver>();
             if (receiver == null) receiver = camera.GetComponentInParent<EWReceiver>();
             if (receiver == null) receiver = root.GetComponentInChildren<EWReceiver>(true);
 
-            if (camera.GetComponent<EWAudio>() == null)
+            DroneEWAudio ewAudio = camera.GetComponent<DroneEWAudio>();
+            if (ewAudio == null)
             {
-                AudioSource source = camera.GetComponent<AudioSource>();
-                if (source == null) source = camera.gameObject.AddComponent<AudioSource>();
-                ConfigureEwSource(source);
-
-                EWAudio ewAudio = camera.gameObject.AddComponent<EWAudio>();
-                AssignField(ewAudio, "receiver", receiver);
-
+                ewAudio = camera.gameObject.AddComponent<DroneEWAudio>();
                 changed = true;
-                ewCount++;
+                ewControllers++;
+                Debug.Log($"[DroneAudioBinder] {path}: добавлен DroneEWAudio на '{camera.gameObject.name}'.");
+            }
 
-                Debug.Log($"[DroneAudioBinder] {path}: добавлен EWAudio на камеру '{camera.gameObject.name}' (receiver={(receiver != null)}).");
-            }
-            else if (receiver != null)
-            {
-                EWAudio ewAudio = camera.GetComponent<EWAudio>();
-                if (AssignField(ewAudio, "receiver", receiver)) changed = true;
-            }
+            if (AssignField(ewAudio, "receiver", receiver)) changed = true;
+            if (AssignField(ewAudio, "ewLoopCue", LoadAsset<AudioCue>(EWCuePath))) changed = true;
         }
 
-        if (changed)
-            PrefabUtility.SaveAsPrefabAsset(root, path);
+        // 4. Пустые локальные AudioSource старой схемы больше не нужны.
+        if (RemoveOrphanAudioSources(root)) changed = true;
+
+        if (changed) PrefabUtility.SaveAsPrefabAsset(root, path);
 
         PrefabUtility.UnloadPrefabContents(root);
     }
 
-    private static void ConfigureMotorSource(AudioSource source)
+    private static DroneAudioSet ResolveDroneSet(string path, GameObject root)
     {
-        source.playOnAwake = false;
-        source.loop = true;
-        source.spatialBlend = 1f;
-        source.dopplerLevel = 0f;
-        source.rolloffMode = AudioRolloffMode.Linear;
-        source.minDistance = 3f;
-        source.maxDistance = 150f;
-        source.volume = 0f;
-        source.outputAudioMixerGroup = AudioBus.Motors;
+        DroneAudioSet strike = LoadAsset<DroneAudioSet>(StrikeSetPath);
+        DroneAudioSet recon = LoadAsset<DroneAudioSet>(ReconSetPath);
+
+        DroneConfig config = null;
+        DroneCollision collision = root.GetComponent<DroneCollision>();
+        if (collision != null)
+        {
+            SerializedObject serialized = new SerializedObject(collision);
+            SerializedProperty property = serialized.FindProperty("config");
+            if (property != null) config = property.objectReferenceValue as DroneConfig;
+        }
+
+        if (config != null) return config.droneRole == DroneRole.Recon ? recon : strike;
+
+        if (path.IndexOf("Recon", System.StringComparison.OrdinalIgnoreCase) >= 0) return recon;
+        if (path.IndexOf("Gimbal", System.StringComparison.OrdinalIgnoreCase) >= 0) return recon;
+
+        return strike;
     }
 
-    private static void ConfigureEwSource(AudioSource source)
+    private static bool RemoveOrphanAudioSources(GameObject root)
     {
-        source.playOnAwake = false;
-        source.loop = true;
-        source.spatialBlend = 0f;
-        source.dopplerLevel = 0f;
-        source.volume = 0f;
-        source.outputAudioMixerGroup = AudioBus.EW;
+        bool removed = false;
+
+        foreach (AudioSource source in root.GetComponentsInChildren<AudioSource>(true))
+        {
+            if (source.clip != null || source.playOnAwake) continue;
+
+            Object.DestroyImmediate(source);
+            removed = true;
+        }
+
+        return removed;
+    }
+
+    private static T LoadAsset<T>(string path) where T : Object
+    {
+        T asset = AssetDatabase.LoadAssetAtPath<T>(path);
+        if (asset == null) Debug.LogWarning($"[DroneAudioBinder] Ассет не найден: {path}");
+        return asset;
     }
 
     private static bool AssignField(Object target, string field, Object value)

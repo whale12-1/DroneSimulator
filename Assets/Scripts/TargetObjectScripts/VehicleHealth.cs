@@ -26,6 +26,9 @@ public class VehicleHealth : MonoBehaviour, IDamageable
 
     public float currentHealth => totalHealth;
 
+    /// <summary>Машина уничтожена. Читается звуком/эффектами без доступа к VFX-логике.</summary>
+    public bool IsDestroyed => isDestroyed;
+
     // Единый контракт урона — приходит от ExplosionService или любого IDamageable-канала.
     public void ApplyDamage(in DamageData data)
     {
@@ -132,6 +135,13 @@ public class VehicleHealth : MonoBehaviour, IDamageable
     {
         if (isDestroyed) return;
         isDestroyed = true;
+
+        // Детонация БК — отдельное событие: звук отличается от обычного уничтожения.
+        if (catastrophicAmmoExplosion)
+        {
+            Vector3 blastPoint = lastHitPoint != Vector3.zero ? lastHitPoint : transform.position + Vector3.up * 1.2f;
+            GameEvents.RaiseAmmoDetonation(this, blastPoint);
+        }
 
         // Сначала полностью останавливаем машину
         DisableVehicleMovement();

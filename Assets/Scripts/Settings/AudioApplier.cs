@@ -29,19 +29,23 @@ public static class AudioApplier
         AudioBus.SetVolume(AudioBus.MasterParameter, audio.masterVolume);
         AudioBus.SetVolume(AudioBus.MusicParameter, audio.musicVolume * MusicDuckFactor(audio));
         AudioBus.SetVolume(AudioBus.SfxParameter, audio.sfxVolume);
-        AudioBus.SetVolume(AudioBus.MotorsParameter, audio.motorsVolume);
+        AudioBus.SetVolume(AudioBus.DronesParameter, audio.motorsVolume);
+        AudioBus.SetVolume(AudioBus.VehiclesParameter, audio.vehiclesVolume);
+        AudioBus.SetVolume(AudioBus.ExplosionsParameter, audio.explosionsVolume);
+        AudioBus.SetVolume(AudioBus.AmbienceParameter, audio.ambienceVolume);
         AudioBus.SetVolume(AudioBus.EwParameter, audio.ewVolume);
         AudioBus.SetVolume(AudioBus.UiParameter, audio.uiVolume);
+        AudioBus.SetVolume(AudioBus.RadioParameter, audio.radioVolume);
         AudioBus.SetVolume(AudioBus.VoiceParameter, audio.voiceVolume);
     }
 
-    // duckOnMenus: приглушаем музыку вне геймплея (главное меню, пауза, дебриф).
-    // Мастер-громкость и остальные шины не затрагиваются.
-    private const float MenuMusicDuck = 0.35f;
+    // Приглушение музыки — только на паузе. В меню музыка не проваливается:
+    // это единственная сцена, где она вообще звучит (аудио-дорожка видеофона).
+    private const float PausedMusicDuck = 0.35f;
 
     private static float MusicDuckFactor(DroneSimulator.Settings.AudioSettings audio)
     {
         if (audio == null || !audio.duckOnMenus) return 1f;
-        return GameStateMachine.Current == GameState.Gameplay ? 1f : MenuMusicDuck;
+        return GameStateMachine.Current == GameState.Paused ? PausedMusicDuck : 1f;
     }
 }

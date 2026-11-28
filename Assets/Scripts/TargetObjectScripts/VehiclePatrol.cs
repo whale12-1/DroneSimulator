@@ -68,6 +68,12 @@ public class VehiclePatrol : MonoBehaviour
 
     public bool IsFinished { get; private set; }
 
+    /// <summary>Текущая скорость хода, м/с (только чтение — для звука двигателя).</summary>
+    public float CurrentSpeed => currentSpeed;
+
+    /// <summary>Скорость в долях от крейсерской (0..1): база для интенсивности звука.</summary>
+    public float NormalizedSpeed => speed > 0.01f ? Mathf.Clamp01(currentSpeed / speed) : 0f;
+
     private Rigidbody rb;
     private WheelRotator wheelRotator;
 
