@@ -17,8 +17,7 @@ public class CloseMissionBoardButton : MonoBehaviour
             computerOS.SetActive(true);
         }
 
-        Cursor.lockState = CursorLockMode.None;
-        Cursor.visible = true;
-        Time.timeScale = 0f;
+        // Время и курсор оставлены BunkerModalStack: прямое timeScale = 0 здесь
+        // конфликтовало с открытыми окнами бункера (компонент в сценах не используется).
     }
 }

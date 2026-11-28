@@ -39,9 +39,16 @@ public class BunkerStorySubtitles : MonoBehaviour
     [SerializeField] private float fadeSpeed = 8f;
     [Tooltip("Отступ плашки от нижнего края, если она оказалась за пределами канваса.")]
     [SerializeField] private float defaultBottomOffset = 64f;
+    [Tooltip("Считать время по unscaled-часам. В бункере выключено: пауза замораживает субтитры вместе с анимацией руки.")]
+    [SerializeField] private bool useUnscaledTime = false;
 
     private readonly Queue<Entry> pending = new Queue<Entry>();
     private Coroutine pump;
+
+    // Реплика, которая сейчас на экране: её callback вызывается даже при обрыве
+    // через Hide(), иначе ожидания рации (IntroThenRing, HoldBriefingPose) повиснут.
+    private Entry current;
+    private bool hasCurrent;
 
     public bool IsPlaying { get; private set; }
 
@@ -106,8 +113,12 @@ public class BunkerStorySubtitles : MonoBehaviour
 
     // Ставит реплику в очередь. onFinished вызывается после скрытия строки —
     // так рация запускает звонок только после слов героя.
-    public void ShowLine(BunkerStoryLine line, Action onFinished = null)
+    // interrupt = true: новая приоритетная реплика (рация, сон) мгновенно снимает
+    // старую строку и очищает очередь, чтобы не ждать устаревшие реплики.
+    public void ShowLine(BunkerStoryLine line, Action onFinished = null, bool interrupt = false)
     {
+        if (interrupt) Hide();
+
         if (line == null || string.IsNullOrWhiteSpace(line.text))
         {
             onFinished?.Invoke();
@@ -131,6 +142,17 @@ public class BunkerStorySubtitles : MonoBehaviour
 
         if (group != null) group.alpha = 0f;
         IsPlaying = false;
+
+        // Оборванная реплика обязана завершить свой callback: на нём держатся
+        // ожидания рации, иначе корутина висела бы вечно и рука не опускалась.
+        if (hasCurrent)
+        {
+            Entry interrupted = current;
+            current = default(Entry);
+            hasCurrent = false;
+
+            interrupted.onFinished?.Invoke();
+        }
     }
 
     private void StopPump()
@@ -145,10 +167,16 @@ public class BunkerStorySubtitles : MonoBehaviour
     {
         while (pending.Count > 0)
         {
-            Entry entry = pending.Dequeue();
-            yield return ShowOne(entry.line);
+            current = pending.Dequeue();
+            hasCurrent = true;
 
-            entry.onFinished?.Invoke();
+            yield return ShowOne(current.line);
+
+            Entry finished = current;
+            current = default(Entry);
+            hasCurrent = false;
+
+            finished.onFinished?.Invoke();
         }
 
         pump = null;
@@ -173,12 +201,33 @@ public class BunkerStorySubtitles : MonoBehaviour
         }
 
         yield return FadeTo(1f);
-        yield return new WaitForSecondsRealtime(Mathf.Max(0.2f, duration));
+        yield return Wait(duration);
         yield return FadeTo(0f);
 
         if (voiceSource != null) voiceSource.Stop();
 
         IsPlaying = false;
+    }
+
+    // Пауза реплики. В бункере время scaled: пауза замораживает и субтитр,
+    // и анимацию руки с рацией одновременно. useUnscaledTime оставлен для сцен,
+    // где timeScale = 0 — нормальное рабочее состояние.
+    private IEnumerator Wait(float seconds)
+    {
+        float duration = Mathf.Max(0.2f, seconds);
+
+        if (useUnscaledTime)
+        {
+            yield return new WaitForSecondsRealtime(duration);
+            yield break;
+        }
+
+        float elapsed = 0f;
+        while (elapsed < duration)
+        {
+            elapsed += Time.deltaTime;
+            yield return null;
+        }
     }
 
     private IEnumerator FadeTo(float target)
@@ -187,7 +236,8 @@ public class BunkerStorySubtitles : MonoBehaviour
 
         while (!Mathf.Approximately(group.alpha, target))
         {
-            group.alpha = Mathf.MoveTowards(group.alpha, target, Time.unscaledDeltaTime * fadeSpeed);
+            float deltaTime = useUnscaledTime ? Time.unscaledDeltaTime : Time.deltaTime;
+            group.alpha = Mathf.MoveTowards(group.alpha, target, deltaTime * fadeSpeed);
             yield return null;
         }
 

@@ -172,7 +172,7 @@ public class BunkerBedInteractable : MonoBehaviour, IInteractable
                 speaker = newDaySpeaker,
                 text = $"День {day}.",
                 duration = newDayLineDuration
-            });
+            }, interrupt: true);
         }
 
         sleeping = false;

@@ -19,6 +19,10 @@ public class DroneShopController : MonoBehaviour
 
     [Header("Интеграция с компьютером")]
     [SerializeField] private ComputerUIController computerUI;
+    [Tooltip("Подсказки взаимодействия: на время витрины скрываются, после — возвращается «Встать [Пробел]».")]
+    [SerializeField] private InteractionUIController uiController;
+    [Tooltip("Нужен только для проверки, что игрок всё ещё сидит за столом.")]
+    [SerializeField] private PlayerController playerController;
 
     [Tooltip("HUD часов бункера — на время витрины скрывается, чтобы не перекрывал заголовок")]
     [SerializeField] private GameObject clockHud;
@@ -128,6 +132,15 @@ public class DroneShopController : MonoBehaviour
         lastOpenTime = Time.unscaledTime;
 
         if (computerUI != null) computerUI.HideForShop();
+
+        // Витрина — отдельный режим: подсказки мира (в том числе «Встать [Пробел]»,
+        // которую держит внизу InteractionUIController) не должны висеть поверх HUD.
+        if (uiController != null)
+        {
+            uiController.HideHint();
+            uiController.HideSittingHint();
+        }
+
         if (clockHud != null) clockHud.SetActive(false);
         if (playerCamera != null) playerCamera.enabled = false;
         if (shopCamera != null) shopCamera.enabled = true;
@@ -165,6 +178,11 @@ public class DroneShopController : MonoBehaviour
         if (playerCamera != null) playerCamera.enabled = true;
 
         if (computerUI != null) computerUI.ShowAfterShop();
+
+        // Возврат на рабочий стол: игрок по-прежнему сидит, значит нижняя подсказка
+        // «Встать [Пробел]» должна вернуться (метод сам уважает настройку подсказок).
+        if (uiController != null && playerController != null && playerController.isSitting)
+            uiController.ShowSittingHint("Встать [Пробел]");
 
         BunkerModalStack.Apply();
     }
@@ -206,6 +224,8 @@ public class DroneShopController : MonoBehaviour
         if (playerCamera == null) playerCamera = Camera.main;
         if (computerUI == null) computerUI = FindAnyObjectByType<ComputerUIController>(FindObjectsInactive.Include);
         if (shopUI == null) shopUI = FindAnyObjectByType<DroneShopUI>(FindObjectsInactive.Include);
+        if (uiController == null) uiController = FindAnyObjectByType<InteractionUIController>(FindObjectsInactive.Include);
+        if (playerController == null) playerController = FindAnyObjectByType<PlayerController>(FindObjectsInactive.Include);
     }
 
     // ------------------------------------------------------------ витринная копия дрона
@@ -264,7 +284,14 @@ public class DroneShopController : MonoBehaviour
         propellers.Build(model.transform, hoverRoot.transform, rotorPositions, entry.rotorRadius);
 
         showcase = stage.AddComponent<DroneShopShowcase>();
-        showcase.Initialize(yawPivot.transform, hoverRoot.transform);
+
+        // Камера витрины нужна для осей вращения: Camera.main в магазине выключена,
+        // поэтому передаём её явно (запасной вариант — камера игрока).
+        Transform viewCamera = shopCamera != null
+            ? shopCamera.transform
+            : (playerCamera != null ? playerCamera.transform : null);
+
+        showcase.Initialize(yawPivot.transform, hoverRoot.transform, viewCamera);
 
         droneRoot = stage;
         stage.SetActive(true);

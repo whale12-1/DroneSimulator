@@ -1,6 +1,6 @@
 # 05 — Текущее состояние проекта
 
-Дата аудита: **21.11.2026**. Обновлено: **22.11.2026** (унификация UI и вёрстка `MainMenu` / `Bunker(main)`); **25.11.2026** — ветка `bunker/story`: новый реквизит `BunkerStoryProps` в `Bunker(main)` (кровать, рация, радио), исправление субтитров и viewmodel-рука, а затем **замена примитивной руки на Mixamo-модель** с обрезанными клипами `WalkieReach` / `WalkieHold` (§17); **26.11.2026** — магазин-витрина дронов на рабочем столе `ComputerOS` (3D-сцена над деревянным столом, см. §3.7 в `02_SCENES_OVERVIEW.md`). Оценка сделана по коду и ассетам (комментариев-маркеров `TODO/FIXME` в проекте **нет** — их искали по всем `.cs`).
+Дата аудита: **21.11.2026**. Обновлено: **22.11.2026** (унификация UI и вёрстка `MainMenu` / `Bunker(main)`); **25.11.2026** — ветка `bunker/story`: новый реквизит `BunkerStoryProps` в `Bunker(main)` (кровать, рация, радио), исправление субтитров и viewmodel-рука, а затем **замена примитивной руки на Mixamo-модель** с обрезанными клипами `WalkieReach` / `WalkieHold` (§17); **26.11.2026** — магазин-витрина дронов на рабочем столе `ComputerOS` (3D-сцена над деревянным столом, см. §3.7 в `02_SCENES_OVERVIEW.md`); **27.11.2026** — точка-прицел и часы рабочего стола (§20), затем часы встроены в правый край `TerminalFooter`, подсказка `Esc / E — выйти` перенесена в центр, прицел увеличен до 7 px (§21). **28.11.2026** — пакет исправлений бункера: время идёт в `ComputerOS`/«Миссиях»/магазине (`FreezesTime`), звук на паузе (`AudioListener.pause`), scaled-субтитры с `interrupt`, пауза запрещена во сне, свободные 360° и новое кадрирование витрины, бейдж «непрочитано» на `Btn_Missions`, пылинки и редкое мерцание двух ламп (§22). Оценка сделана по коду и ассетам (комментариев-маркеров `TODO/FIXME` в проекте **нет** — их искали по всем `.cs`).
 
 ---
 
@@ -38,6 +38,7 @@
 * ✅ Кнопка «Сброс» в настройках паузы (22.11.2026): работает и мгновенно обновляет строки. Раньше persistent `OnClick` имел `m_Target: {fileID: 0}` (вызов не выполнялся), а `resetButton` не был назначен — теперь кнопка ищется по имени и подписывается кодом. Сама кнопка живёт в `SettingsPanel.prefab`, сценовый дубликат удалён.
 * ✅ Возврат из миссии с восстановлением позы за компьютером (`BunkerStateRestorer`).
 * ✅ (26.11.2026) **Магазин-витрина дронов.** Иконка «МАГАЗИН» (`ComputerOS/Btn_Shop`) открывает не плоское окно, а 3D-сцену над деревянным столом: включается `DroneShopCamera` (без `AudioListener`) и мягкая подсветка, рабочий стол временно скрывается, над столешницей парит витринная копия дрона (без физики, камер и скриптов полёта) с вращающимися винтами. Работают вращение 360° мышью (`R` — сброс ракурса), листание `A`/`D`/`←`/`→` между «Дрон-разведчик» и «Страйк-дрон», панель ТТХ и блок «Теория и практика применения». На выходе (`Esc` / «НАЗАД») копия удаляется со стола (0 объектов `DroneShopStage`), камера компьютера и рабочий стол восстанавливаются. Подробности и координаты — §3.7 в `02_SCENES_OVERVIEW.md`.
+* ✅ (27.11.2026) **Точка-прицел и часы рабочего стола.** `InteractionCanvas/CenterReticle` — круглая точка **7 px** в центре (`alpha 0.55`, тёмная подложка **11.5 px**): при наведении на доступный объект плавно растёт до ≈11.6 px и `alpha 0.95`, полностью исчезает при любом модальном окне (`BunkerModalStack.AnyOpen`) и разблокированном курсоре. `ComputerOS/TerminalFooter/DesktopClock` — часы рабочего стола одной строкой `ДЕНЬ N  |  ЧЧ:ММ` в правом краю нижней панели терминала (без плашки и красных полос, в стиле `TerminalHeader/Right`): те же `BunkerTimeManager`/`BunkerStoryProgress`, что у HUD, видны только на рабочем столе (скрываются в «Миссиях», «Магазине» и при закрытии ОС). Подробности — §3.8 в `02_SCENES_OVERVIEW.md`, §4.5 в `03_CORE_SCRIPTS.md`, Play-проверки — §20 и §21.
 * ⚠️ Окна «Магазин» и «Карта миссий» в `InteractionUIController` (`ShopWindow` в `InteractionCanvas`) остаются пустыми контейнерами без контента: магазин бункера реализован отдельным 3D-режимом и их не использует.
 * ⚠️ Покупки за кредиты и выдачи бортов пока нет — витрина информационная, выбор дрона по-прежнему происходит в миссиях.
 
@@ -950,3 +951,152 @@ Play Mode, поза `WalkieHold`, время заморожено (`Time.timeSca
 * Стоковая поза `WalkieHold` держит кисть на уровне груди, поэтому в кадр она попадает при взгляде вниз (в игре — мышь); 20° подъёма верхней части руки лишь поднимают её к нижней кромке кадра, но не «выносят к лицу».
 * Кадры `01`/`04` показывают руку частично — в этих фазах кисть ещё/уже ниже кадра; это ожидаемо для клипа Mixamo и не является ошибкой позы.
 * Субтитры — `Screen Space - Overlay`, в `RenderTexture`-съёмку с камеры не попадают; 5-секундное удержание подтверждено таймером (`HOLD measured = 5.411 s`), а поза — кадром `03_hold`.
+
+---
+
+## 20. Ветка `bunker/story`: точка-прицел и часы рабочего стола (27.11.2026)
+
+> **Актуальные размеры и вёрстка — §21**: точка `7 px` / тень `11.5 px`, часы перенесены в `TerminalFooter` и выводятся одной строкой. Ниже — состояние на момент первой итерации.
+
+Задача: добавить в `Bunker(main)` центральную точку-прицел, реагирующую на интерактивные объекты, и вывести день/время в правом нижнем углу рабочего стола `ComputerOS` строго из того же источника, что и HUD игрока.
+
+### 20.1 Что сделано
+
+| Область | Решение |
+|---|---|
+| Наведение | В `PlayerInteractionDetector` добавлен `public bool HasInteractable` — `true` только когда рейкаст попал в `IInteractable` с `CanInteract == true`; сбрасывается при промахе, в ветке `BunkerModalStack.AnyOpen` и в `OnDisable` (пауза выключает детектор) |
+| Прицел | Новый `Assets/Scripts/Interaction/CenterReticleController.cs` на `InteractionCanvas/CenterReticle`: своего рейкаста нет, читает `HasInteractable`; масштаб `1 → 1.65` и alpha `Dot` `0.55 → 0.95` сглаживаются по `1 − exp(−lerpSpeed·Time.unscaledDeltaTime)` |
+| Скрытие точки | `!BunkerModalStack.AnyOpen && Cursor.lockState == Locked`; иначе `CanvasGroup.alpha = 0` мгновенно (без затухания) и масштаб сбрасывается в покой; `blocksRaycasts = false` всегда |
+| Визуал точки | Корень 24×24 в центре экрана, `Shadow` 8.6×8.6 `(0, 0, 0, 0.5)` и `Dot` 4.6×4.6 `(1, 1, 1, 0.55)`; спрайт `Assets/Textures/UI/ReticleCircle.png` — процедурный AA-круг 64×64 (Sprite, Bilinear, Uncompressed). Сиблинг **1**: под подсказками, субтитрами и модалками, над `StoryClockHUD` |
+| Часы | Новый `Assets/Scripts/Interaction/ComputerDesktopClock.cs` на `ComputerOS/DesktopClock`: `Refresh()` из `BunkerTimeManager.FormattedTime` + `BunkerStoryProgress.CurrentDay`, подписка на `OnMinuteChanged`/`OnDayPassed`, `Refresh()` в `OnEnable`/`Start` и при каждом показе |
+| Виджет часов | 210×76, `anchor/pivot (1, 0)`, `anchoredPos (−24, 68)` (над футером 0…48); плашка `(0.030, 0.035, 0.040, 0.86)`, акцент `#DB143D` 4 px, разделитель `(1, 1, 1, 0.16)`; TMP `Time` 26 белый и `Day` 12 `alpha 0.62`, `Outline` 1.5/−1.5, `characterSpacing 6`, `raycastTarget = false` |
+| Видимость часов | `LateUpdate`: `computerUI.IsOpen && !missionMenu.IsOpen && !droneShop.IsOpen`; иначе `CanvasGroup.alpha = 0` (объект остаётся активным — подписки и `Update` живут). В магазине рабочий стол скрыт целиком, в миссиях скрыт только виджет |
+| Билдер | `Assets/Scripts/Editor/BunkerHudExtrasBuilder.cs` — идемпотентные пункты `Tools ▸ DroneSimulator ▸ UI`: `Build HUD Extras (Bunker)`, `Build Center Reticle (Bunker)`, `Build Desktop Clock (Bunker)`; ссылки пишутся через `SerializedObject`, сцена сохраняется |
+
+### 20.2 Параметры в Inspector
+
+| Компонент | Поле | Значение |
+|---|---|---|
+| `CenterReticleController` | `idleScale` / `focusScale` | `1` / `1.65` |
+| | `idleColor` / `focusColor` | `(1, 1, 1, 0.55)` / `(1, 0.97, 0.92, 0.95)` |
+| | `idleShadowColor` / `focusShadowColor` | `(0, 0, 0, 0.5)` / `(0, 0, 0, 0.7)` |
+| | `lerpSpeed` | `14` |
+| `ComputerDesktopClock` | `dayFormat` | `ДЕНЬ {0}` |
+| | `fallbackTime` | `--:--` (если `BunkerTimeManager` не найден) |
+
+### 20.3 Проверка (Play Mode, `Bunker(main)`, 27.11.2026)
+
+| Шаг | Замер |
+|---|---|
+| Покой (игрок смотрит в стену) | `HasInteractable = false`, `reticleAlpha = 1`, `scale = 1.000`, `dotAlpha = 0.550` |
+| Наведение на `Chair_Blocker` (игрок на `StandPoint`, взгляд вниз 62°) | `HasInteractable = true`, `scale = 1.650`, `dotAlpha = 0.950` |
+| Открытие `ComputerOS` | `Time.timeScale = 0`, курсор `None`, `reticleAlpha = 0`; `clockAlpha = 1`, `Time = 06:50`, `Day = ДЕНЬ 1` — совпадает с `BunkerTimeManager.FormattedTime` и `StoryClockHUD` (`ДЕНЬ 1  \|  06:50`) |
+| Открытие «Миссий» поверх рабочего стола | `missionOpen = true`, `desktopIsOpen = true`, `clockAlpha = 0`; после `CloseMissionMenu()` — `clockAlpha = 1`, время актуальное |
+| Открытие «Магазина» | `shopOpen = true`, `desktopAlpha = 0`, `clockAlpha = 0`; после `CloseShop()` — `clockAlpha = 1`, `Time = 06:50` |
+| Закрытие `ComputerOS` | `timeScale = 1`, курсор `Locked`, `reticleAlpha = 1` (сразу возвращается в фокус, если взгляд на объекте), `clockAlpha = 0` |
+| Пауза (приватный `OpenPause` по `Esc`) | `modalOpen = true`, `reticleAlpha = 0`, `scale = 1.000`; после `Resume()` точка и фокус возвращаются |
+| Консоль | **0 ошибок** после компиляции (40 записей — только предсуществующие CS0618/CS0414/UAC) и **0 ошибок** после Play-прогона |
+
+### 20.4 Известные нюансы
+
+* Прицел не делает собственный `Physics.Raycast`: единственный источник истины — `PlayerInteractionDetector`, поэтому состояние точки всегда совпадает с подсказкой `[E]`.
+* Часы рабочего стола не опрашивают время в `Update`: строка собирается по событиям `BunkerTimeManager`/`BunkerStoryProgress` и при показе, аллокаций на кадр нет.
+* При открытом ComputerOS `Time.timeScale = 0`, поэтому часы «замирают» вместе с HUD — это ожидаемое поведение синхронизации.
+* Спрайт точки генерируется только при первом запуске билдера; повторный запуск переиспользует `Assets/Textures/UI/ReticleCircle.png` и обновляет объекты без дубликатов.
+
+---
+
+## 21. Ветка `bunker/story`: часы в футере и увеличенный прицел (27.11.2026)
+
+Задача: убрать отдельную плашку часов, перекрывавшую `SONAR/ONLINE` у радара, встроить день/время прямо в правый край `TerminalFooter`, перенести подсказку `Esc / E — выйти` строго в центр панели и увеличить центральную точку-прицел на пару пикселей.
+
+### 21.1 Что сделано
+
+| Область | Решение |
+|---|---|
+| Часы: расположение | `ComputerOS/DesktopClock` перенесён в `ComputerOS/TerminalFooter/DesktopClock`; правый край, `anchor (1, 0)–(1, 1)`, `pivot (1, 0.5)`, `anchoredPos (−24, 0)`, ширина 300 → правый отступ **24 px**, как у `TerminalHeader/Right` (`СИСТЕМА: ОНЛАЙН`) |
+| Часы: стиль | Текст лежит прямо на фоне футера: TMP `Label` 12 pt `LiberationSans SDF`, белый `alpha 0.45`, `characterSpacing 1.5`, `MidlineRight`, `NoWrap`, `raycastTarget = false`. Удалены плашка `Plate`, красный `Accent` `#DB143D`, `Divider`, `Outline` и старые TMP `Time`/`Day` |
+| Часы: формат | Одна строка `lineFormat = «ДЕНЬ {0}  \|  {1}»`; в `ComputerDesktopClock` вместо `timeText`/`dayText`/`dayFormat` остались `label` и `lineFormat`, источник данных и подписки не менялись |
+| Подсказка | Объект `Right` переименован в `Center`: `anchorMin = anchorMax = (0.5, 0.5)`, `pivot (0.5, 0.5)`, `anchoredPos (0, 0)`, `Midline`; текст, шрифт 12 pt и цвет `white α0.45` сохранены. `Left` (`ВЫБЕРИТЕ РАЗДЕЛ`) не менялся |
+| Прицел | `Dot` 4.6 → **7×7 px**, `Shadow` 8.6 → **11.5×11.5 px**; `idleScale 1`, `focusScale 1.65`, цвета, `lerpSpeed 14` и условия скрытия (`BunkerModalStack.AnyOpen`, `Cursor != Locked`) без изменений |
+| Билдер | `BunkerHudExtrasBuilder`: идемпотентный поиск часов в футере → перенос из старого места → создание; `DestroyDuplicates` для `DesktopClock` и `CenterReticle`; удаление `Plate`/`Accent`/`Divider`/`Time`/`Day`; переименование `Right` → `Center` только если это действительно подсказка `Esc …` |
+
+### 21.2 Проверка (Play Mode, `Bunker(main)`, 27.11.2026)
+
+| Шаг | Замер |
+|---|---|
+| Сборка | `clockCount = 1`, `reticleCount = 1`; дети футера — `[Left Center DesktopClock]`, дети часов — `[Label]` (старых `Plate`/`Accent`/`Divider`/`Time`/`Day`/`Right` нет) |
+| Прицел в покое | `Dot = 7.0×7.0`, `Shadow = 11.5×11.5`, `reticleAlpha = 1.00`, `scale = 1.000`, `dot alpha = 0.550` |
+| Наведение | `HasInteractable = true` (контролируемая установка) → `scale = 1.642` (цель 1.65), `dot alpha = 0.945`; после сброса — `scale = 1.008` |
+| Рабочий стол | `desktopAlpha = 1`, `clockAlpha = 1`, текст `ДЕНЬ 1  \|  06:15` = `BunkerTimeManager.FormattedTime`; `fontSize 12`, цвет `(1,1,1,0.45)`, `MidlineRight`, `characterSpacing 1.5`, `Outline` отсутствует |
+| Вёрстка футера | `rightInset = 24.0 px`; верх/низ часов `48.0 / 0.0` совпадают с границами футера → радар `SONAR/ONLINE` не перекрыт; `Left = ВЫБЕРИТЕ РАЗДЕЛ`, `Center = Esc / E — выйти` (`anchoredPos (0, 0)`, `Midline`) |
+| Модалки | при открытии «Миссий» `clockAlpha = 0`, `reticleAlpha = 0`, `modalOpen = true`; после закрытия — `clockAlpha = 1` с актуальным временем |
+| Закрытие ОС | `clockAlpha = 0`, `reticleAlpha = 1`, `timeScale = 1`, курсор `Locked` |
+| Консоль | **0 ошибок** после компиляции (только предсуществующие CS0618/UAC) и **0 ошибок** после Play-прогона |
+
+### 21.3 Известные нюансы
+
+* Реакция прицела на наведение проверялась без перестановки камеры: свойство `PlayerInteractionDetector.HasInteractable` на один прогон выставлялось контролируемо, затем возвращалось в `false` — сам контроллер и его сглаживание не менялись.
+* Скрытие часов в магазине идёт по тому же условию `droneShop.IsOpen` в `LateUpdate`; код видимости не менялся, поэтому отдельного прогона витрины в этой итерации не требовалось.
+* Часы остаются внутри `TerminalFooter`, поэтому при закрытии `ComputerOS` и при `HideForShop()` они скрываются вместе с родительским `CanvasGroup` рабочего стола.
+
+---
+
+## 22. Пакет исправлений бункера (28.11.2026)
+
+Задача: время и звук в модальных окнах, комфортные субтитры с перебиванием, свободная витрина магазина, точечные UI-фиксы, уведомление на иконке и лёгкая атмосфера — **без изменения света, без нового аудио, без правки `FpsCounterHud` и шрифтов `ComputerOS`**.
+
+### 22.1 Что сделано
+
+| # | Область | Решение |
+|---|---|---|
+| 1 | Время в модалках | `BunkerModalStack`: `AnyOpen` (курсор/прицел/рейкаст) отделён от `FreezesTime` (`pause \|\| settings`); `Apply()` → `timeScale = AnyOpen && FreezesTime ? 0 : 1`. В `ComputerOS`, «Миссиях» и магазине `Time.timeScale = 1`, часы в футере идут |
+| 2 | `Alt+Tab` | `PlayerController.OnApplicationFocus()` → первой строкой `if (BunkerModalStack.AnyOpen) return;` |
+| 3 | Мёртвые `timeScale` | Из `InteractionUIController.OpenShop/CloseShop/OpenMissionBoard/CloseMissionBoard` и `CloseMissionBoardButton` убраны прямые `Time.timeScale`/курсор (компоненты в сценах не используются) |
+| 4 | Пауза во сне | `BunkerPauseController.Update()` не открывает паузу при `BunkerBedInteractable.IsSleeping` |
+| 5 | Звук на паузе | `AudioListener.pause = true` в `OpenPause()`; `false` в `Resume()`, `ExitToMainMenu()`, `OnDisable()`, `OnStateChanged` |
+| 6 | Субтитры | Scaled-время (`useUnscaledTime = false`), `ShowLine(..., interrupt: true)` для рации и реплики нового дня, `Hide()` завершает callback текущей реплики (анти-дедлок) |
+| 7 | Магазин: подсказки | `Open()` → `HideHint()`/`HideSittingHint()`; `CloseShop()` возвращает «Встать [Пробел]», если игрок сидит |
+| 8 | Магазин: 360° | `DroneShopShowcase` — накопление кватерниона вокруг осей камеры, `Slerp`, без ограничения наклона; `R` — плавный возврат к `Quaternion.identity` |
+| 9 | Магазин: кадр | `DroneShopCamera` Эйлер `(4, 6, 0)`, `DroneShopSpawnPoint.x = −1.25`, `displaySize` 0.79/0.70 (+27 %), `rotorRadius` 0.14/0.12 |
+| 10 | Прицел | `CenterReticleController.HideImmediate()` + `BunkerModalStack.StateApplied` — нет однокадрового «проблеска» |
+| 11 | Футер паузы | `512×28`, TMP 15 pt (было `512×18` / 25 pt) |
+| 12 | Панель миссий | `MissionSelectPanel` root `Image.color.a` = `1.0` (было `0.985`) |
+| 13 | Бейдж | Новый `DesktopIconBadge` на `ComputerOS/Btn_Missions/Badge`: `Outline` 20 + `Dot` 16 `#DB143D`, `raycastTarget = false`, «дыхание» ±4 %; API `SetUnread(bool)` |
+| 14 | Пылинки | `BunkerDustParticles` (`maxParticles 80`, 70 живых), материал `Assets/Materials/BunkerDust.mat` на `Sprites/Default`, текстура `Assets/Textures/UI/DustParticle.png` |
+| 15 | Мерцание ламп | Новый `BunkerLampFlicker` на `Light_Lamp_04` и `Light_Lamp_02 `; пишет только `light.intensity`, серии `2–4` просадок `35–70 %`, возврат ровно к `baseIntensity` |
+| 16 | Сборка | `Assets/Scripts/Editor/BunkerPolishBuilder.cs` — `Tools ▸ DroneSimulator ▸ Bunker ▸ Build Atmosphere and Badge (Bunker)`; идемпотентно, плюс отдельные пункты для пылинок/ламп/бейджа |
+
+Новые файлы: `Assets/Scripts/Interaction/DesktopIconBadge.cs`, `Assets/Scripts/Interaction/BunkerLampFlicker.cs`, `Assets/Scripts/Editor/BunkerPolishBuilder.cs`, `Assets/Materials/BunkerDust.mat`, `Assets/Textures/UI/DustParticle.png`.
+
+### 22.2 Проверка (Play Mode, `Bunker(main)`, 28.11.2026)
+
+| Шаг | Замер |
+|---|---|
+| `ComputerOS` открыт | `timeScale = 1`, `modalOpen = true`, `freezes = false`, курсор `None`; время `06:07 → 06:14`, `DesktopClock` текст `ДЕНЬ 1  \|  06:14`, `clockAlpha = 1` |
+| `Alt+Tab` при открытом столе | `OnApplicationFocus(true)` → курсор остался `None`, `visible = true` |
+| Пауза | `timeScale = 0`, `AudioListener.pause = true`, `freezes = true`; субтитр заморожен на `alpha 0.044`, время стоит на `06:05`; после `Resume()` — `timeScale 1`, `AudioListener.pause false` |
+| Пауза во сне | `bed.IsSleeping = true` + Esc (`wasPressedThisFrame = true`) → пауза **не** открылась (`timeScale 1`); при `false` тот же Esc открывает паузу (`timeScale 0`, `AudioListener.pause true`) |
+| Субтитры | после `interrupt` на экране только новая реплика (`Speaker = Командир`, `Line = НОВАЯ ПРИОРИТЕТНАЯ РЕПЛИКА`), старая очередь снята |
+| Бейдж | до брифинга `unread = false`; после `OnCommanderBriefingFinished` — `true`; после `OpenMissionMenu()` — `false`; после `AdvanceDay(2)` — `true` |
+| Магазин | `timeScale = 1`, `hintAlpha = 0`, `sittingHintAlpha = 0`; «разведчик»: вьюпорт `(0.314, 0.440)`, ширина `0.209`, правый край `0.419` (< `0.615`), `min.y = −0.565` (19.3 см над столом); «страйк»: `(0.314, 0.436)`, `min.y = −0.650` (10.8 см) |
+| Вращение | 3 драга по `(900, 1200)` → `target` достигается `Slerp`-ом ровно; вертикальный драг `400 px` (112°) → `up.y = −0.45` (дрон перевёрнут), ограничений нет; `ResetView()` → `angleFromIdentity = 0.000` |
+| Выход из магазина | `DroneShopStage = 0`, рабочий стол вернулся, `sittingHintAlpha = 1` (игрок «сидит») |
+| Прицел | при открытии ОС/паузы `alpha = 0` синхронно; после закрытия ОС — `alpha = 1` |
+| Футер паузы | rect `512×28`, `fontSize 15`, `GetPreferredValues = 131.6×16.8` — влезает |
+| Панель миссий | `Image.color.a = 1.0` |
+| Пылинки | `BunkerDustParticles`, `particleCount = 70`, материал `BunkerDust` / `Sprites/Default` |
+| Мерцание | `baseIntensity = 4` у обеих ламп, просадки `0.610` и `0.584` от базы, после серии — ровно `4.000` |
+| Свет | 13 источников: `intensity/range/color/shadows/transform` до и после совпадают (устойчивый хеш `FE94CEF772BDE2C2`) |
+| Консоль | **0 ошибок** после компиляции и **0 ошибок** после Play-прогона (только предсуществующие CS0618/UAC-предупреждения) |
+| Временные файлы | `Temp/ShopVerify/` (2 кадра) и `Temp/BunkerAudit/` удалены |
+
+### 22.3 Известные нюансы
+
+* `Time.timeScale = 1` в `ComputerOS` означает, что игровое время идёт и пока игрок сидит за терминалом: за один вечер в ОС можно «прожить» несколько игровых часов. Это требование задачи, но при появлении таймеров/дедлайнов это надо учитывать.
+* Счётчик FPS не менялся, поэтому при открытом терминале он теперь виден поверх рабочего стола (раньше скрывался из-за `timeScale = 0`) — это следствие нового поведения времени, а не правка `FpsCounterHud`.
+* `DesktopIconBadge` живёт под `ComputerOS`, поэтому его `Update`-пульсация работает только при открытом рабочем столе (в закрытом состоянии объект неактивен — кадры не тратятся).
+* Мерцание рандомное; в одном прогоне серия может не попасть в короткое окно наблюдения. Контракт (база, диапазон, возврат) проверен вызовом `StartSeries()`/`FinishSeries()`.
+* Пылинки используют `Sprites/Default` (как процедурные винты витрины): шейдер уже проверен в этом проекте и не даёт «розового» материала в URP.
+* Правки футера паузы, `MissionSelectPanel` и кадрирования витрины внесены в сцену напрямую (без отдельного билдера) — значения зафиксированы здесь и в `02` §3.9.
+

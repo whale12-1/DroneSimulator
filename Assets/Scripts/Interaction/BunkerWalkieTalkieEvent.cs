@@ -317,6 +317,11 @@ public class BunkerWalkieTalkieEvent : MonoBehaviour, IInteractable
 
         if (uiController != null) uiController.HideHint();
 
+        // Игрок взял рацию — это приоритетное событие: старая реплика (например,
+        // «День N.» после сна) и её очередь снимаются сразу, чтобы разговор с
+        // командиром начался без ожидания устаревшей строки.
+        if (subtitles != null) subtitles.Hide();
+
         // Фаза 1: вес слоя 0 -> 1, в слое играет WalkieReach — родная рука тянется вперёд.
         yield return RaiseArm();
 
@@ -364,7 +369,7 @@ public class BunkerWalkieTalkieEvent : MonoBehaviour, IInteractable
     {
         bool finished = subtitles == null;
 
-        if (subtitles != null) subtitles.ShowLine(briefingLine, () => finished = true);
+        if (subtitles != null) subtitles.ShowLine(briefingLine, () => finished = true, interrupt: true);
 
         float holdSeconds = Mathf.Max(0f, holdDuration);
         float elapsed = 0f;

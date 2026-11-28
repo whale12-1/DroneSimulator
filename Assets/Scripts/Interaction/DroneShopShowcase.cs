@@ -33,24 +33,28 @@ public class DroneShopShowcase : MonoBehaviour
 
     private Transform yawPivot;
     private Transform hoverRoot;
+    private Transform viewCamera;
 
-    private float yaw;
-    private float pitch;
-    private float targetYaw;
-    private float targetPitch;
+    // Вращение накапливается кватернионом вокруг осей камеры. Пара yaw/pitch
+    // вела себя как шарнир: после переворота управление инвертировалось, а
+    // «полные 360° по всем осям» были недостижимы. Ограничений на угол нет.
+    private Quaternion currentRotation = Quaternion.identity;
+    private Quaternion targetRotation = Quaternion.identity;
+
     private float phase;
     private bool dragging;
 
     public bool IsDragging => dragging;
 
     /// <summary>Подключение к иерархии, собранной DroneShopController.</summary>
-    public void Initialize(Transform yawPivot, Transform hoverRoot)
+    public void Initialize(Transform yawPivot, Transform hoverRoot, Transform viewCamera)
     {
         this.yawPivot = yawPivot;
         this.hoverRoot = hoverRoot;
+        this.viewCamera = viewCamera;
 
-        yaw = targetYaw = 0f;
-        pitch = targetPitch = 0f;
+        currentRotation = Quaternion.identity;
+        targetRotation = Quaternion.identity;
         phase = Random.value * 10f;
         dragging = false;
 
@@ -61,8 +65,8 @@ public class DroneShopShowcase : MonoBehaviour
     /// <summary>Плавный возврат в исходную ориентацию лицом к камере (клавиша R).</summary>
     public void ResetView()
     {
-        targetYaw = 0f;
-        targetPitch = 0f;
+        // Сглаживание в Update само доведёт currentRotation до identity.
+        targetRotation = Quaternion.identity;
     }
 
     private void Update()
@@ -72,8 +76,7 @@ public class DroneShopShowcase : MonoBehaviour
         HandleDrag();
 
         float blend = 1f - Mathf.Exp(-rotationSmoothing * deltaTime);
-        yaw = Mathf.LerpAngle(yaw, targetYaw, blend);
-        pitch = Mathf.LerpAngle(pitch, targetPitch, blend);
+        currentRotation = Quaternion.Slerp(currentRotation, targetRotation, blend);
         ApplyRotation();
 
         phase += deltaTime * hoverFrequency * Mathf.PI * 2f;
@@ -100,14 +103,40 @@ public class DroneShopShowcase : MonoBehaviour
         Vector2 delta = mouse.delta.ReadValue();
         if (delta.sqrMagnitude <= 0f) return;
 
-        targetYaw += delta.x * dragSensitivity;
-        targetPitch -= delta.y * dragSensitivity;
+        ApplyDrag(delta);
+    }
+
+    // Накопление поворота вокруг осей камеры: ни одна ось не ограничена, поэтому
+    // дрон свободно переворачивается «вверх ногами» и вращается на полные 360°
+    // по всем осям. Порядок множителей фиксирован — без gimbal lock и без
+    // инверсии управления после переворота.
+    private void ApplyDrag(Vector2 delta)
+    {
+        Vector3 up = GetAxis(Vector3.up);
+        Vector3 right = GetAxis(Vector3.right);
+
+        targetRotation = Quaternion.AngleAxis(-delta.x * dragSensitivity, up)
+                       * Quaternion.AngleAxis(delta.y * dragSensitivity, right)
+                       * targetRotation;
+    }
+
+    // Ось камеры в пространстве родителя пивота: сам пивот повёрнут к камере,
+    // поэтому мировые оси камеры переводятся в локальные — так накопление
+    // остаётся стабильным при любом ракурсе витрины.
+    private Vector3 GetAxis(Vector3 worldAxis)
+    {
+        Transform reference = viewCamera != null ? viewCamera : transform;
+        Transform parent = yawPivot != null && yawPivot.parent != null ? yawPivot.parent : transform;
+
+        Vector3 axis = parent.InverseTransformDirection(reference.TransformDirection(worldAxis));
+
+        return axis.sqrMagnitude > 0.000001f ? axis.normalized : worldAxis;
     }
 
     private void ApplyRotation()
     {
         if (yawPivot == null) return;
-        yawPivot.localRotation = Quaternion.Euler(pitch, yaw, 0f);
+        yawPivot.localRotation = currentRotation;
     }
 
     private void ApplyHover(float deltaTime)

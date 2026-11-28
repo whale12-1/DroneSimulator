@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 // Единая точка учёта модальных окон бункера: ComputerOS, панель выбора миссий,
@@ -60,21 +61,37 @@ public static class BunkerModalStack
         if (HasBunkerContext) Apply();
     }
 
+    // Окно, которое действительно останавливает игровое время. Рабочий стол,
+    // панель миссий и 3D-витрина магазина модальные (курсор свободен, ввод игрока
+    // и рейкаст выключены), но время в них продолжает идти: BunkerTimeManager,
+    // часы в футере, радар и витрина живут при Time.timeScale = 1.
+    public static bool FreezesTime => IsOpen(pause) || IsOpen(settings);
+
+    // Применённое состояние (timeScale + курсор). Подписчики — HUD-элементы,
+    // которым нужно спрятаться в том же кадре, а не на следующем Update:
+    // иначе точка-прицел успевает мигнуть поверх открывающегося окна.
+    public static event Action StateApplied;
+
     // Приводит глобальное состояние к «открыто хотя бы одно окно / всё закрыто».
     // Вызывается после изменения IsOpen у любого окна бункера.
     public static void Apply()
     {
-        if (AnyOpen)
+        bool anyOpen = AnyOpen;
+
+        Time.timeScale = anyOpen && FreezesTime ? 0f : 1f;
+
+        if (anyOpen)
         {
-            Time.timeScale = 0f;
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
-            return;
+        }
+        else
+        {
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
         }
 
-        Time.timeScale = 1f;
-        Cursor.lockState = CursorLockMode.Locked;
-        Cursor.visible = false;
+        StateApplied?.Invoke();
     }
 
     private static bool IsOpen(ComputerUIController controller) => controller != null && controller.IsOpen;

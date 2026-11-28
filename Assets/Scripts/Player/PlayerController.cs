@@ -60,6 +60,11 @@ public class PlayerController : MonoBehaviour
     // При открытом UI (пауза, ComputerOS, панели миссии) Time.timeScale == 0 — курсор не трогаем.
     private void OnApplicationFocus(bool hasFocus)
     {
+        // Пока открыто любое окно бункера (рабочий стол, миссии, магазин, пауза,
+        // настройки), курсор должен оставаться свободным: иначе возврат фокуса
+        // после Alt+Tab захватывал его обратно поверх терминала.
+        if (BunkerModalStack.AnyOpen) return;
+
         if (!hasFocus) return;
         if (Time.timeScale <= 0f) return;
         if (Cursor.lockState == CursorLockMode.Locked) return;
