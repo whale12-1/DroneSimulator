@@ -219,6 +219,8 @@ public class AmbushMissionDirector : MonoBehaviour
             return;
         }
 
+        GameEvents.RaiseRadioMessage();
+
         if (subtitlePanel != null) subtitlePanel.SetActive(true);
 
         if (subtitleText != null)

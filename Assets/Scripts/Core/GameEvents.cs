@@ -20,6 +20,15 @@ public static class GameEvents
     /// <summary>Детонация боеукладки (уничтожение машины через AmmoRack).</summary>
     public static event Action<VehicleHealth, Vector3> AmmoDetonation;
 
+    /// <summary>Показано сообщение в субтитрах — радио-бип.</summary>
+    public static event Action RadioMessage;
+
+    /// <summary>Началась новая глава обучения.</summary>
+    public static event Action TrainingChapterStarted;
+
+    /// <summary>Обучение завершено.</summary>
+    public static event Action TrainingCompleted;
+
     public static void RaiseExplosion(in ExplosionEventData data) => ExplosionOccurred?.Invoke(data);
     public static void RaiseDroneExploded(Vector3 pos, MonoBehaviour drone) => DroneExploded?.Invoke(pos, drone);
     public static void RaiseDamage(in DamageData data) => DamageApplied?.Invoke(data);
@@ -33,6 +42,12 @@ public static class GameEvents
     public static void RaiseAmmoDetonation(VehicleHealth vehicle, Vector3 point)
         => AmmoDetonation?.Invoke(vehicle, point);
 
+    public static void RaiseRadioMessage() => RadioMessage?.Invoke();
+
+    public static void RaiseTrainingChapterStarted() => TrainingChapterStarted?.Invoke();
+
+    public static void RaiseTrainingCompleted() => TrainingCompleted?.Invoke();
+
     /// <summary>Сброс между сценами/тестами — статика не должна протекать.</summary>
     public static void ClearAll()
     {
@@ -44,5 +59,8 @@ public static class GameEvents
         DroneSwitched = null;
         ModuleHit = null;
         AmmoDetonation = null;
+        RadioMessage = null;
+        TrainingChapterStarted = null;
+        TrainingCompleted = null;
     }
 }

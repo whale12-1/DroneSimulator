@@ -13,6 +13,7 @@ public class AudioLoop : MonoBehaviour
 
     private AudioCue cue;
     private Transform follow;
+    private bool hasFollow;
 
     // Режим «прямой клип» — для процедурных заглушек, которых нет в ассетах.
     private bool directClip;
@@ -40,17 +41,27 @@ public class AudioLoop : MonoBehaviour
         source.volume = 0f;
     }
 
-    /// <summary>Запускает cue. Возвращает null, если клип не найден.</summary>
+    /// <summary>Запускает cue. Возвращает null, если клипа не найден.</summary>
     public AudioLoop Play(AudioCue newCue, Transform followTransform, float fadeIn)
     {
-        if (newCue == null || !newCue.HasClips) return null;
+        if (newCue == null || !newCue.HasClips)
+        {
+            // Пустой cue не запускает ничего — и не оставляет в голосе старый клип.
+            StopNow();
+            return null;
+        }
 
         AudioClip clip = newCue.PickClip();
-        if (clip == null) return null;
+        if (clip == null)
+        {
+            StopNow();
+            return null;
+        }
 
         cue = newCue;
         directClip = false;
         follow = followTransform;
+        hasFollow = followTransform != null;
         intensity = 1f;
         volumeScale = 1f;
         playing = true;
@@ -85,11 +96,16 @@ public class AudioLoop : MonoBehaviour
                               float volume, Vector2 pitchRange, float minDistance, float maxDistance,
                               float fadeIn, bool spatial = true)
     {
-        if (clip == null) return null;
+        if (clip == null)
+        {
+            StopNow();
+            return null;
+        }
 
         cue = null;
         directClip = true;
         follow = followTransform;
+        hasFollow = followTransform != null;
         intensity = 1f;
         volumeScale = 1f;
         playing = true;
@@ -151,7 +167,8 @@ public class AudioLoop : MonoBehaviour
         if (!playing) return;
 
         // follow уничтожен или выключен (дрон/машина пропали) — гасим без щелчка.
-        if (follow == null || !follow.gameObject.activeInHierarchy) Stop();
+        // Если follow не задан (2D-эмбиент), луп живёт до явного Stop().
+        if (hasFollow && (follow == null || !follow.gameObject.activeInHierarchy)) Stop();
 
         float target = fadingOut ? 0f : 1f;
         fadeMultiplier = Mathf.MoveTowards(fadeMultiplier, target, fadeSpeed * Time.unscaledDeltaTime);
@@ -195,12 +212,17 @@ public class AudioLoop : MonoBehaviour
         cue = null;
         directClip = false;
         follow = null;
+        hasFollow = false;
         fadeMultiplier = 0f;
 
         if (source == null) return;
 
+        // Голос возвращается в общий пул: мало остановить источник — нужно снять клип
+        // и loop, иначе следующий запуск (например, пустой AudioCue у эмбиента)
+        // подхватит старый зацикленный клип из пула.
         source.Stop();
         source.clip = null;
+        source.loop = false;
         source.volume = 0f;
     }
 }

@@ -376,13 +376,36 @@ public class AudioService : MonoBehaviour
         for (int i = 0; i < pool.Length; i++)
         {
             OneShotVoice voice = pool[i];
-            if (voice.Cue == null) continue;
-            if (voice.Source != null && voice.Source.isPlaying) continue;
+            if (voice == null || voice.Source == null) continue;
+            if (voice.Source.isPlaying) continue;
 
-            ReleaseCue(voice.Cue);
+            // Голос уже чистый — второй раз не трогаем (иначе CleanupVoices каждый
+            // кадр сбрасывал бы клип у свободного источника).
+            bool used = voice.Cue != null || voice.Source.clip != null;
+            if (!used) continue;
+
+            if (voice.Cue != null) ReleaseCue(voice.Cue);
+            ResetVoice(voice);
             voice.Cue = null;
             voice.Follow = null;
         }
+    }
+
+    /// <summary>
+    /// Возврат голоса в пул: гасим источник и обнуляем клип.
+    /// Без этого в пуле оставался «висящий» clip (а с ним и loop) от предыдущего
+    /// звука — при следующем запуске источника с пустым cue старый клип мог
+    /// продолжить играть (именно так взрыв оставался зацикленным в сцене бункера).
+    /// </summary>
+    private static void ResetVoice(OneShotVoice voice)
+    {
+        if (voice == null || voice.Source == null) return;
+
+        AudioSource source = voice.Source;
+        source.Stop();
+        source.clip = null;
+        source.loop = false;
+        source.volume = 0f;
     }
 
     private void ReleaseCue(AudioCue cue)

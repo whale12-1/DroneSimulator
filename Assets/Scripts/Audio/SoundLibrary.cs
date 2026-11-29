@@ -45,8 +45,8 @@ public class SoundLibrary : ScriptableObject
     [SerializeField] private AudioCue trainingComplete;
 
     [Header("Окружение")]
-    [SerializeField] private AudioCue forestAmbience;
-    [SerializeField] private AudioCue bunkerAmbience;
+    [SerializeField] private AudioCue forestWind;
+    [SerializeField] private AudioCue bunkerHum;
 
     public AudioCue UiClick => uiClick;
     public AudioCue UiHover => uiHover;
@@ -68,6 +68,6 @@ public class SoundLibrary : ScriptableObject
     public AudioCue ChapterStart => chapterStart;
     public AudioCue TrainingComplete => trainingComplete;
 
-    public AudioCue ForestAmbience => forestAmbience;
-    public AudioCue BunkerAmbience => bunkerAmbience;
+    public AudioCue ForestWind => forestWind;
+    public AudioCue BunkerHum => bunkerHum;
 }

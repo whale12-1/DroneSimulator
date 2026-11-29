@@ -18,6 +18,12 @@ public class VehicleHealth : MonoBehaviour, IDamageable
     private bool isDestroyed;
     private Vector3 lastHitPoint = Vector3.zero;
 
+    // Есть ли у машины модули (двигатель/ходовая/оптика/БК). Кэшируется лениво:
+    // у учебных макетов и генератора модулей нет, и тогда единственный приёмник
+    // урона — корпус.
+    private bool hasModules;
+    private bool hasModulesCached;
+
     // Вклад осколочного урона в общий ресурс корпуса (доля от прямого).
     // Близкий разрыв выбивает колёса/оптику и повреждает корпус, но не заменяет
     // проникающее попадание: иначе один FPV, разорвавшийся у колеса, "убивал" бы
@@ -42,7 +48,13 @@ public class VehicleHealth : MonoBehaviour, IDamageable
 
         // Осколки и фугас бьют по корпусу вскользь: они выбивают навесное и ходовую,
         // но не «разбирают» машину так, как проникающее попадание.
-        float poolShare = PoolShare(module);
+        //
+        // Дробный poolShare имеет смысл только для реальной техники, где модули
+        // принимают урон на себя (модуль → корпус). Если модулей нет (учебные мишени,
+        // генератор), корпус — единственный приёмник урона, поэтому он получает всё:
+        // иначе прямое попадание FPV (250 мм) снимало бы с макета на 100 HP лишь 25,
+        // и обучение превращалось в 4–6 самоубийственных заходов на мишень.
+        float poolShare = HasModules ? PoolShare(module) : 1f;
         if (isSplash) poolShare *= SplashPoolShare;
 
         totalHealth -= damage * poolShare;
@@ -57,6 +69,25 @@ public class VehicleHealth : MonoBehaviour, IDamageable
         if (totalHealth <= 0)
         {
             DestroyVehicle(catastrophicAmmoExplosion: false);
+        }
+    }
+
+    /// <summary>
+    /// У машины есть модули — значит корпус принимает урон через них, а не напрямую.
+    /// Ленивый кэш: иерархия техники в игре статична, но модули могут создаваться
+    /// билдерами сцен позже, поэтому считаем при первом обращении, а не в Awake.
+    /// </summary>
+    private bool HasModules
+    {
+        get
+        {
+            if (!hasModulesCached)
+            {
+                hasModules = GetComponentInChildren<VehicleModule>(true) != null;
+                hasModulesCached = true;
+            }
+
+            return hasModules;
         }
     }
 

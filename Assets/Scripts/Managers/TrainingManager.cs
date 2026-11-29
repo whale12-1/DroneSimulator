@@ -283,6 +283,9 @@ public class TrainingManager : MonoBehaviour
         currentChapter = nextChapter;
         currentStep = firstStepOfNextChapter;
 
+        if (nextChapter == TrainingChapter.Completed) GameEvents.RaiseTrainingCompleted();
+        else GameEvents.RaiseTrainingChapterStarted();
+
         if (nextChapter != TrainingChapter.Chapter1_Basics && droneManager != null)
         {
             droneManager.RespawnStrikeDroneAt(newSpawnPos, newSpawnRot);
@@ -437,6 +440,8 @@ public class TrainingManager : MonoBehaviour
             if (!service.Data.gameplay.subtitlesEnabled) return;
             subtitleText.fontSize = Mathf.Clamp(service.Data.gameplay.subtitleFontSize, 10, 40);
         }
+
+        GameEvents.RaiseRadioMessage();
 
         if (subtitleRoutine != null) StopCoroutine(subtitleRoutine);
         subtitleRoutine = StartCoroutine(SubtitleRoutine(message, Mathf.Max(0.5f, seconds)));

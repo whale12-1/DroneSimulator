@@ -98,6 +98,8 @@ public class BunkerPauseController : MonoBehaviour
 
     public void Resume()
     {
+        bool wasPaused = IsPaused;
+
         if (settingsPanel != null) settingsPanel.Hide();
 
         if (pausePanel != null)
@@ -107,6 +109,8 @@ public class BunkerPauseController : MonoBehaviour
             settingsNotice.SetActive(false);
 
         IsPaused = false;
+
+        if (wasPaused) UISoundService.PlayPause();
 
         // Общий координатор: если поверх паузы случайно осталось другое окно,
         // timeScale не разморозится, пока оно не закрыто.
@@ -158,6 +162,8 @@ public class BunkerPauseController : MonoBehaviour
 
         if (pausePanel != null)
             pausePanel.SetActive(true);
+
+        UISoundService.PlayPause();
 
         IsPaused = true;
 

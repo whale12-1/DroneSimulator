@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 /// <summary>
 /// Единый событийный маппинг боя: слушает GameEvents и проигрывает нужный cue
@@ -8,7 +9,16 @@ using UnityEngine;
 /// </summary>
 public class AudioDirector : MonoBehaviour
 {
+    private const string ForestScene = "FirstMission(Forest)";
+    private const string TrainingScene = "PreparingDemo";
+    private const string BunkerScene = "Bunker(main)";
+    private const float AmbienceFade = 2f;
+
     private SoundLibrary library;
+
+    private AudioLoop ambienceLoop;
+    private string ambienceSceneName;
+    private DroneManager droneManager;
 
     // Счётчики для проверки в Play Mode / отладки: показывают, что события дошли,
     // даже если у cue ещё нет сэмплов (тогда звук просто не играет).
@@ -17,6 +27,7 @@ public class AudioDirector : MonoBehaviour
     public int AmmoDetonationCount { get; private set; }
     public int DroneSwitchCount { get; private set; }
     public string LastEvent { get; private set; } = "none";
+    public string AmbienceScene => ambienceSceneName;
 
     public void Initialize()
     {
@@ -29,6 +40,14 @@ public class AudioDirector : MonoBehaviour
         GameEvents.ModuleDestroyed += HandleModuleDestroyed;
         GameEvents.AmmoDetonation += HandleAmmoDetonation;
         GameEvents.DroneSwitched += HandleDroneSwitched;
+        GameEvents.DroneExploded += HandleDroneExploded;
+        GameEvents.RadioMessage += HandleRadioMessage;
+        GameEvents.TrainingChapterStarted += HandleTrainingChapterStarted;
+        GameEvents.TrainingCompleted += HandleTrainingCompleted;
+
+        GameStateMachine.StateChanged += HandleStateChanged;
+        SceneManager.sceneLoaded += HandleSceneLoaded;
+        TrainingGate.OnGatePassed += HandleGatePassed;
     }
 
     private void OnDisable()
@@ -37,6 +56,17 @@ public class AudioDirector : MonoBehaviour
         GameEvents.ModuleDestroyed -= HandleModuleDestroyed;
         GameEvents.AmmoDetonation -= HandleAmmoDetonation;
         GameEvents.DroneSwitched -= HandleDroneSwitched;
+        GameEvents.DroneExploded -= HandleDroneExploded;
+        GameEvents.RadioMessage -= HandleRadioMessage;
+        GameEvents.TrainingChapterStarted -= HandleTrainingChapterStarted;
+        GameEvents.TrainingCompleted -= HandleTrainingCompleted;
+
+        GameStateMachine.StateChanged -= HandleStateChanged;
+        SceneManager.sceneLoaded -= HandleSceneLoaded;
+        TrainingGate.OnGatePassed -= HandleGatePassed;
+
+        UnbindDroneManager();
+        StopAmbience(0f);
     }
 
     private void HandleModuleHit(VehicleModule module, float damage, Vector3 point, bool isSplash)
@@ -94,6 +124,145 @@ public class AudioDirector : MonoBehaviour
 
         AudioService service = AudioService.Instance;
         if (service != null) service.Play2D(library.RadioSwitch);
+    }
+
+    private void HandleSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        ApplyAmbience(scene.name);
+        BindDroneManager();
+    }
+
+    private void HandleStateChanged(GameState previous, GameState next)
+    {
+        if (next != GameState.Debrief) return;
+        if (MissionContext.LastResult == MissionResult.None) return;
+
+        LastEvent = "Debrief:" + MissionContext.LastResult;
+
+        AudioCue cue = MissionContext.LastResult == MissionResult.Success
+            ? (library != null ? library.MissionSuccess : null)
+            : (library != null ? library.MissionFail : null);
+
+        Play2D(cue);
+    }
+
+    private void HandleDroneExploded(Vector3 position, MonoBehaviour drone)
+    {
+        LastEvent = "DroneExploded";
+        Play2D(library != null ? library.DroneLost : null);
+    }
+
+    private void HandleRadioMessage()
+    {
+        LastEvent = "RadioMessage";
+        Play2D(library != null ? library.RadioBeep : null);
+    }
+
+    private void HandleTrainingChapterStarted()
+    {
+        LastEvent = "TrainingChapter";
+        Play2D(library != null ? library.ChapterStart : null);
+    }
+
+    private void HandleTrainingCompleted()
+    {
+        LastEvent = "TrainingComplete";
+        Play2D(library != null ? library.TrainingComplete : null);
+    }
+
+    private void HandleGatePassed(TrainingGate gate)
+    {
+        if (gate == null) return;
+
+        LastEvent = "RingPass";
+        Play3D(library != null ? library.RingPass : null, gate.transform.position);
+    }
+
+    private void HandleOutOfBoundsStarted()
+    {
+        LastEvent = "OutOfBounds:Start";
+        Play2D(library != null ? library.SignalLost : null);
+    }
+
+    private void HandleOutOfBoundsEnded()
+    {
+        LastEvent = "OutOfBounds:End";
+        Play2D(library != null ? library.SignalRestored : null);
+    }
+
+    // ------------------------------------------------------------ Эмбиент
+
+    private void ApplyAmbience(string sceneName)
+    {
+        AudioCue cue = ResolveAmbienceCue(sceneName);
+        LastEvent = "Ambience:" + (cue != null ? cue.name : "none");
+
+        // Нужный эмбиент уже играет — не перезапускаем и не плодим голоса.
+        if (ambienceLoop != null && ambienceLoop.IsPlaying && ambienceSceneName == sceneName && ambienceLoop.Cue == cue)
+            return;
+
+        StopAmbience(AmbienceFade);
+        ambienceSceneName = sceneName;
+
+        // Пустой cue (например, BunkerHum без сэмпла) — это не «играть что было»,
+        // а тишина: предыдущий эмбиент уже погашен выше.
+        if (cue == null || !cue.HasClips) return;
+
+        AudioService service = AudioService.Instance;
+        if (service == null) return;
+
+        // follow = null: 2D-эмбиент живёт на сервисе до явного Stop/fade.
+        ambienceLoop = service.StartLoop(cue, null, AmbienceFade);
+    }
+
+    private AudioCue ResolveAmbienceCue(string sceneName)
+    {
+        if (library == null) library = SoundLibrary.LoadDefault();
+        if (library == null) return null;
+
+        if (sceneName == ForestScene || sceneName == TrainingScene) return library.ForestWind;
+        if (sceneName == BunkerScene) return library.BunkerHum;
+
+        // MainMenu / Boot / прочие — тишина (выход из игры плавно гасит луп).
+        return null;
+    }
+
+    private void StopAmbience(float fadeOut)
+    {
+        if (ambienceLoop == null) return;
+
+        ambienceLoop.Stop(fadeOut);
+        ambienceLoop = null;
+    }
+
+    // ------------------------------------------------------------ Границы полигона
+
+    private void BindDroneManager()
+    {
+        UnbindDroneManager();
+
+        droneManager = FindAnyObjectByType<DroneManager>();
+        if (droneManager == null) return;
+
+        droneManager.OutOfBoundsStarted += HandleOutOfBoundsStarted;
+        droneManager.OutOfBoundsEnded += HandleOutOfBoundsEnded;
+    }
+
+    private void UnbindDroneManager()
+    {
+        if (droneManager == null) return;
+
+        droneManager.OutOfBoundsStarted -= HandleOutOfBoundsStarted;
+        droneManager.OutOfBoundsEnded -= HandleOutOfBoundsEnded;
+        droneManager = null;
+    }
+
+    private static void Play2D(AudioCue cue)
+    {
+        if (cue == null || !cue.HasClips) return;
+
+        AudioService service = AudioService.Instance;
+        if (service != null) service.Play2D(cue);
     }
 
     private static VehicleAudioSet ResolveSet(Transform target)

@@ -198,9 +198,13 @@ public class MissionUIManager : MonoBehaviour
 
     public void ResumeGame()
     {
+        bool wasPaused = pausePanel != null && pausePanel.activeSelf;
+
         if (settingsPanel != null && settingsPanel.IsOpen) settingsPanel.Hide();
 
         SetHudVisible(true);
+
+        if (wasPaused) UISoundService.PlayPause();
 
         if (pausePanel != null)
             pausePanel.SetActive(false);
@@ -282,6 +286,7 @@ public class MissionUIManager : MonoBehaviour
         if (pausePanel == null) return;
 
         pausePanel.SetActive(true);
+        UISoundService.PlayPause();
         SetHudVisible(false);
         ApplyPausedState();
     }
