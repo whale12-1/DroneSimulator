@@ -8,7 +8,7 @@ public class SettingsService : MonoBehaviour
 {
     public static SettingsService Instance { get; private set; }
 
-    private const int SchemaVersion = 5;
+    private const int SchemaVersion = 6;
     private const float SaveDebounceSeconds = 0.5f;
 
     public SettingsData Data { get; private set; }
@@ -118,6 +118,12 @@ public class SettingsService : MonoBehaviour
                 // v5: добавлены controls.inputDeviceMode (устройство ввода дрона) и controls.flightMode
                 // (Симулятор/Аркада). JsonUtility оставляет у отсутствующих полей значения по умолчанию
                 // (клавиатура + симулятор), что совпадает с прежним поведением — перезаписывать нечего.
+
+                // v6: добавлен audio.bunkerRadioEnabled (автозапуск радио в бункере).
+                // У старого settings.json поля нет, а десериализованный bool был бы false,
+                // поэтому явно включаем радио для уже существующих сохранений.
+                if (loaded.version < 6 && loaded.audio != null)
+                    loaded.audio.bunkerRadioEnabled = true;
 
                 loaded.version = SchemaVersion;
             }

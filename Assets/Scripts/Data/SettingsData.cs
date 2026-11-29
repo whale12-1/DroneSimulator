@@ -65,6 +65,9 @@ namespace DroneSimulator.Settings
         public float uiVolume = 1f;
         public float radioVolume = 1f;
         public float voiceVolume = 1f;
+        // Автозапуск радиоприёмника в бункере. Хранится в настройках, поэтому
+        // выключенное игроком радио не включается само при следующем входе.
+        public bool bunkerRadioEnabled = true;
         // Имя поля оставлено ради совместимости со старым settings.json.
         // Семантика: приглушать музыку на паузе (в меню музыка не глушится).
         public bool duckOnMenus = true;
@@ -136,10 +139,10 @@ namespace DroneSimulator.Settings
     [System.Serializable]
     public class SettingsData
     {
-        // Должно совпадать с SettingsService.SchemaVersion (5). Раньше здесь стояло 2,
+        // Должно совпадать с SettingsService.SchemaVersion (6). Раньше здесь стояло 2,
         // из-за чего свежесозданный объект считался "старым" и проходил миграцию,
         // перезаписывавшую выбранный пользователем windowMode из legacy-поля fullscreen.
-        public int version = 5;
+        public int version = 6;
         public GraphicsSettings graphics = new GraphicsSettings();
         public AudioSettings audio = new AudioSettings();
         public ControlSettings controls = new ControlSettings();

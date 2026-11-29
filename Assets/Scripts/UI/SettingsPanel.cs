@@ -96,6 +96,10 @@ public class SettingsPanel : UIScreen
         base.Show();
         IsOpen = true;
 
+        // Панель могла открыться раньше Start радиоприёмника: подтягиваем
+        // сохранённый флаг «Радио в бункере» к активному приёмнику сцены.
+        BunkerRadioController.ApplyUserPreferenceToScene();
+
         // В бункере настройки — ещё одно модальное окно: координатор сам решит,
         // держать ли timeScale = 0 (под ними открыта пауза) или вернуть управление.
         BunkerModalStack.NotifySettingsChanged(this);
@@ -166,6 +170,10 @@ public class SettingsPanel : UIScreen
 
         service.ResetAll();
         RebindService.ResetAllBindings();
+
+        // После сброса audio.bunkerRadioEnabled снова true — применяем к сцене,
+        // чтобы радио не осталось выключенным с прежней настройки.
+        BunkerRadioController.ApplyUserPreferenceToScene();
 
         // ResetAll() заменяет Data целиком, поэтому строки нужно собрать заново:
         // дескрипторы хранят замыкания на старые объекты graphics/controls/audio/gameplay.
@@ -352,6 +360,15 @@ public class SettingsPanel : UIScreen
             MakeSlider("ew", "РЭБ / помехи", 0f, 1f, false, "P0", () => a.ewVolume, v => a.ewVolume = v),
             MakeSlider("ui", "Интерфейс", 0f, 1f, false, "P0", () => a.uiVolume, v => a.uiVolume = v),
             MakeSlider("radio", "Радио", 0f, 1f, false, "P0", () => a.radioVolume, v => a.radioVolume = v),
+            MakeToggle("bunkerRadio", "Радио в бункере", () => a.bunkerRadioEnabled, v =>
+            {
+                a.bunkerRadioEnabled = v;
+                BunkerRadioController.SetUserEnabledInScene(v);
+            }),
+            MakeButton("radioNextTrack", "Плейлист приёмника", "Следующий трек",
+                BunkerRadioController.DescribeSceneRadio,
+                BunkerRadioController.NextTrackInScene,
+                () => BunkerRadioController.CanSkipTrackInScene),
             MakeSlider("voice", "Голос инструктора", 0f, 1f, false, "P0", () => a.voiceVolume, v => a.voiceVolume = v),
             MakeToggle("duck", "Приглушать музыку на паузе", () => a.duckOnMenus, v => a.duckOnMenus = v),
         };
@@ -418,6 +435,20 @@ public class SettingsPanel : UIScreen
             Options = options,
             GetIndex = get,
             SetIndex = set
+        };
+    }
+
+    private SettingDescriptor MakeButton(string id, string title, string buttonText, System.Func<string> status, System.Action onClick, System.Func<bool> canClick)
+    {
+        return new SettingDescriptor
+        {
+            Id = id,
+            Type = SettingType.Button,
+            Title = title,
+            ButtonText = buttonText,
+            GetStatus = status,
+            OnClick = onClick,
+            CanClick = canClick
         };
     }
 }

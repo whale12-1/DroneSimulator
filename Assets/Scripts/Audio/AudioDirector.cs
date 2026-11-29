@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -14,11 +15,17 @@ public class AudioDirector : MonoBehaviour
     private const string BunkerScene = "Bunker(main)";
     private const float AmbienceFade = 2f;
 
+    // Дальние взрывы в бункере: «где-то наверху идёт бой», поэтому интервал
+    // случайный и с ощутимой паузой — иначе звук превращается в метроном.
+    private const float BunkerExplosionMinDelay = 18f;
+    private const float BunkerExplosionMaxDelay = 45f;
+
     private SoundLibrary library;
 
     private AudioLoop ambienceLoop;
     private string ambienceSceneName;
     private DroneManager droneManager;
+    private Coroutine bunkerExplosionRoutine;
 
     // Счётчики для проверки в Play Mode / отладки: показывают, что события дошли,
     // даже если у cue ещё нет сэмплов (тогда звук просто не играет).
@@ -26,6 +33,7 @@ public class AudioDirector : MonoBehaviour
     public int ModuleBreakCount { get; private set; }
     public int AmmoDetonationCount { get; private set; }
     public int DroneSwitchCount { get; private set; }
+    public int BunkerExplosionCount { get; private set; }
     public string LastEvent { get; private set; } = "none";
     public string AmbienceScene => ambienceSceneName;
 
@@ -66,6 +74,7 @@ public class AudioDirector : MonoBehaviour
         TrainingGate.OnGatePassed -= HandleGatePassed;
 
         UnbindDroneManager();
+        StopBunkerExplosions();
         StopAmbience(0f);
     }
 
@@ -129,6 +138,7 @@ public class AudioDirector : MonoBehaviour
     private void HandleSceneLoaded(Scene scene, LoadSceneMode mode)
     {
         ApplyAmbience(scene.name);
+        RestartBunkerExplosions(scene.name);
         BindDroneManager();
     }
 
@@ -233,6 +243,59 @@ public class AudioDirector : MonoBehaviour
 
         ambienceLoop.Stop(fadeOut);
         ambienceLoop = null;
+    }
+
+    // ------------------------------------------------------------ Дальние взрывы в бункере
+
+    /// <summary>
+    /// Запускает «фоновый бой» только в бункере и только если у cue есть сэмплы.
+    /// На любой другой сцене таймер снимается — никаких «взрывов в лесу».
+    /// </summary>
+    private void RestartBunkerExplosions(string sceneName)
+    {
+        StopBunkerExplosions();
+
+        if (sceneName != BunkerScene) return;
+        if (library == null) library = SoundLibrary.LoadDefault();
+        if (library == null) return;
+
+        AudioCue cue = library.BunkerDistantExplosion;
+        if (cue == null || !cue.HasClips) return;
+
+        bunkerExplosionRoutine = StartCoroutine(BunkerExplosionRoutine(cue));
+    }
+
+    private void StopBunkerExplosions()
+    {
+        if (bunkerExplosionRoutine == null) return;
+
+        StopCoroutine(bunkerExplosionRoutine);
+        bunkerExplosionRoutine = null;
+    }
+
+    private IEnumerator BunkerExplosionRoutine(AudioCue cue)
+    {
+        while (true)
+        {
+            float delay = Random.Range(BunkerExplosionMinDelay, BunkerExplosionMaxDelay);
+            float waited = 0f;
+
+            while (waited < delay)
+            {
+                // Пауза игры останавливает и таймер, и сам звук: незачем
+                // «отстреливать» взрывы, пока игрок читает меню паузы.
+                if (!AudioListener.pause) waited += Time.unscaledDeltaTime;
+                yield return null;
+            }
+
+            // Cue могли отвязать в инспекторе прямо в Play Mode — тихо выходим.
+            if (cue == null || !cue.HasClips) yield break;
+            if (AudioListener.pause) continue;
+
+            BunkerExplosionCount++;
+            LastEvent = "BunkerDistantExplosion";
+            Play2D(cue);
+        }
     }
 
     // ------------------------------------------------------------ Границы полигона

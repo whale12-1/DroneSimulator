@@ -8,7 +8,8 @@ public enum SettingType
 {
     Slider,
     Toggle,
-    Dropdown
+    Dropdown,
+    Button
 }
 
 public class SettingDescriptor
@@ -32,6 +33,14 @@ public class SettingDescriptor
     public System.Action<float> SetFloat;
     public System.Func<bool> GetBool;
     public System.Action<bool> SetBool;
+
+    // Кнопка-действие (Type = Button): подпись, статус справа и обработчик.
+    // CanClick делает кнопку неактивной, если действие сейчас недоступно
+    // (например, радио нет в сцене или в плейлисте нет треков).
+    public string ButtonText;
+    public System.Func<string> GetStatus;
+    public System.Action OnClick;
+    public System.Func<bool> CanClick;
 }
 
 /// <summary>
@@ -63,6 +72,7 @@ public class SettingsListBuilder : MonoBehaviour
     [SerializeField] private float handleSize = 16f;
     [SerializeField] private float dropdownHeight = 40f;
     [SerializeField] private float valueWidth = 88f;
+    [SerializeField] private float buttonWidth = 240f;
     [SerializeField] private float toggleSize = 32f;
     [SerializeField] private float controlSpacing = 16f;
 
@@ -100,6 +110,7 @@ public class SettingsListBuilder : MonoBehaviour
             GameObject row;
             if (d.Type == SettingType.Toggle) row = CreateToggleRow(d);
             else if (d.Type == SettingType.Dropdown) row = CreateDropdownRow(d);
+            else if (d.Type == SettingType.Button) row = CreateButtonRow(d);
             else row = CreateSliderRow(d);
 
             RectTransform rt = (RectTransform)row.transform;
@@ -263,6 +274,67 @@ public class SettingsListBuilder : MonoBehaviour
 
         string id = d.Id;
         button.onClick.AddListener(() => ToggleDropdown(id));
+
+        return row;
+    }
+
+    // Кнопка-действие: слева подпись, справа необязательный статус и сама кнопка.
+    // После нажатия строка пересобирается, чтобы обновить статус (номер трека,
+    // доступность действия) без переоткрытия настроек.
+    private GameObject CreateButtonRow(SettingDescriptor d)
+    {
+        GameObject row = CreateRow(d.Id + "_Row");
+
+        TextMeshProUGUI label = CreateLabel(row.transform, d.Title, TacticalUITheme.FontLabel, labelColor);
+        CreateFlexibleLabelLayout(label, 220f);
+
+        if (d.GetStatus != null)
+        {
+            TextMeshProUGUI status = CreateLabel(row.transform, d.GetStatus(), TacticalUITheme.FontValue, valueColor);
+            status.alignment = TextAlignmentOptions.MidlineRight;
+            SetHeight((RectTransform)status.transform, EffectiveRowHeight);
+
+            LayoutElement statusLE = status.gameObject.AddComponent<LayoutElement>();
+            statusLE.preferredWidth = 180f;
+            statusLE.minWidth = 180f;
+        }
+
+        GameObject buttonObject = new GameObject(d.Id + "_Button", typeof(RectTransform));
+        buttonObject.transform.SetParent(row.transform, false);
+        ((RectTransform)buttonObject.transform).sizeDelta = new Vector2(buttonWidth, dropdownHeight);
+
+        Image image = buttonObject.AddComponent<Image>();
+        ApplySprite(image, dropdownPlateSprite, dropdownColor);
+
+        Button button = buttonObject.AddComponent<Button>();
+        button.targetGraphic = image;
+        button.transition = Selectable.Transition.ColorTint;
+        button.colors = TacticalUITheme.ButtonColorBlock();
+        button.interactable = d.CanClick == null || d.CanClick();
+
+        GameObject textObject = new GameObject("Text", typeof(RectTransform));
+        textObject.transform.SetParent(buttonObject.transform, false);
+        Stretch((RectTransform)textObject.transform);
+
+        TextMeshProUGUI buttonLabel = textObject.AddComponent<TextMeshProUGUI>();
+        ConfigureText(buttonLabel, string.IsNullOrEmpty(d.ButtonText) ? "Выполнить" : d.ButtonText,
+            TacticalUITheme.FontLabel, dropdownTextColor, TextAlignmentOptions.Center);
+        buttonLabel.margin = new Vector4(12f, 0f, 12f, 0f);
+
+        LayoutElement buttonLE = buttonObject.AddComponent<LayoutElement>();
+        buttonLE.preferredWidth = buttonWidth;
+        buttonLE.preferredHeight = dropdownHeight;
+        buttonLE.minWidth = buttonWidth;
+
+        button.onClick.AddListener(() =>
+        {
+            d.OnClick?.Invoke();
+            OnChanged(d, true);
+
+            // Destroy отложен до конца кадра, поэтому пересборка из обработчика
+            // клика безопасна и не обрывает текущее нажатие.
+            if (lastDescriptors != null) Build(lastDescriptors);
+        });
 
         return row;
     }

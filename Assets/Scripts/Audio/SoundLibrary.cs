@@ -47,6 +47,8 @@ public class SoundLibrary : ScriptableObject
     [Header("Окружение")]
     [SerializeField] private AudioCue forestWind;
     [SerializeField] private AudioCue bunkerHum;
+    [Tooltip("Глухие дальние взрывы за стенами бункера. Играет сам AudioDirector по случайному таймеру.")]
+    [SerializeField] private AudioCue bunkerDistantExplosion;
 
     public AudioCue UiClick => uiClick;
     public AudioCue UiHover => uiHover;
@@ -70,4 +72,5 @@ public class SoundLibrary : ScriptableObject
 
     public AudioCue ForestWind => forestWind;
     public AudioCue BunkerHum => bunkerHum;
+    public AudioCue BunkerDistantExplosion => bunkerDistantExplosion;
 }

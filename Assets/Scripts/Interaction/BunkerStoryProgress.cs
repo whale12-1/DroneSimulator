@@ -18,6 +18,7 @@ public class BunkerStoryProgress : MonoBehaviour
     public const string DayKey = "BunkerStory.Day";
     public const string IntroSeenKey = "BunkerStory.IntroSeen";
     public const string BriefingDoneKey = "BunkerStory.BriefingDone";
+    public const string RadioHintSeenKey = "BunkerStory.RadioHintSeen";
 
     private const int FirstDay = 1;
 
@@ -26,6 +27,7 @@ public class BunkerStoryProgress : MonoBehaviour
     private static int sessionDay = FirstDay;
     private static bool sessionIntroSeen;
     private static bool sessionBriefingDone;
+    private static bool sessionRadioHintSeen;
     private static bool sessionInitialized;
 
     [Header("Сохранение прогресса")]
@@ -50,6 +52,10 @@ public class BunkerStoryProgress : MonoBehaviour
     // Завершён ли брифинг командира по рации.
     public bool BriefingDone { get; private set; }
 
+    // Показана ли одноразовая подсказка о радиоприёмнике в бункере.
+    // Хранится отдельно от интро/брифинга, чтобы не сдвигать существующий сюжет.
+    public bool RadioHintSeen { get; private set; }
+
     // Итоговый режим: глобальный выключатель сохранений имеет приоритет.
     public bool PersistProgress => persistProgress && ProgressPolicy.PersistProgress;
 
@@ -61,6 +67,7 @@ public class BunkerStoryProgress : MonoBehaviour
         sessionDay = FirstDay;
         sessionIntroSeen = false;
         sessionBriefingDone = false;
+        sessionRadioHintSeen = false;
         sessionInitialized = false;
     }
 
@@ -87,8 +94,9 @@ public class BunkerStoryProgress : MonoBehaviour
         CurrentDay = sessionDay;
         IntroSeen = sessionIntroSeen;
         BriefingDone = sessionBriefingDone;
+        RadioHintSeen = sessionRadioHintSeen;
 
-        Log($"Сессия продолжена из памяти: day = {CurrentDay}, intro = {IntroSeen}, briefing = {BriefingDone}");
+        Log($"Сессия продолжена из памяти: day = {CurrentDay}, intro = {IntroSeen}, briefing = {BriefingDone}, radioHint = {RadioHintSeen}");
     }
 
     private void Load()
@@ -96,8 +104,9 @@ public class BunkerStoryProgress : MonoBehaviour
         CurrentDay = Mathf.Max(FirstDay, PlayerPrefs.GetInt(DayKey, FirstDay));
         IntroSeen = PlayerPrefs.GetInt(IntroSeenKey, 0) == 1;
         BriefingDone = PlayerPrefs.GetInt(BriefingDoneKey, 0) == 1;
+        RadioHintSeen = PlayerPrefs.GetInt(RadioHintSeenKey, 0) == 1;
 
-        Log($"Загружено из PlayerPrefs: day = {CurrentDay}, intro = {IntroSeen}, briefing = {BriefingDone}");
+        Log($"Загружено из PlayerPrefs: day = {CurrentDay}, intro = {IntroSeen}, briefing = {BriefingDone}, radioHint = {RadioHintSeen}");
     }
 
     private void ResetToFirstRun()
@@ -107,10 +116,11 @@ public class BunkerStoryProgress : MonoBehaviour
         CurrentDay = FirstDay;
         IntroSeen = false;
         BriefingDone = false;
+        RadioHintSeen = false;
 
         StoreSession();
 
-        Log("Прогресс сброшен к первому запуску: day = 1, intro = false, briefing = false");
+        Log("Прогресс сброшен к первому запуску: day = 1, intro = false, briefing = false, radioHint = false");
     }
 
     // Память сессии обновляется при каждом изменении прогресса, чтобы возврат
@@ -120,6 +130,7 @@ public class BunkerStoryProgress : MonoBehaviour
         sessionDay = CurrentDay;
         sessionIntroSeen = IntroSeen;
         sessionBriefingDone = BriefingDone;
+        sessionRadioHintSeen = RadioHintSeen;
         sessionInitialized = true;
     }
 
@@ -154,6 +165,18 @@ public class BunkerStoryProgress : MonoBehaviour
         Log("Брифинг командира завершён: BriefingDone = true");
     }
 
+    // Отмечает одноразовую подсказку о радиоприёмнике. Флаг живёт вместе с
+    // остальным прогрессом бункера и не влияет на интро/брифинг.
+    public void MarkRadioHintSeen()
+    {
+        if (RadioHintSeen) return;
+
+        RadioHintSeen = true;
+        Save();
+
+        Log("Подсказка о радиоприёмнике показана: RadioHintSeen = true");
+    }
+
     // Кнопка/метод сброса для тестирования: видна в контекстном меню компонента
     // (три точки в Inspector) и доступна другим скриптам.
     [ContextMenu("Сбросить сюжетный прогресс")]
@@ -171,6 +194,7 @@ public class BunkerStoryProgress : MonoBehaviour
         PlayerPrefs.SetInt(DayKey, CurrentDay);
         PlayerPrefs.SetInt(IntroSeenKey, IntroSeen ? 1 : 0);
         PlayerPrefs.SetInt(BriefingDoneKey, BriefingDone ? 1 : 0);
+        PlayerPrefs.SetInt(RadioHintSeenKey, RadioHintSeen ? 1 : 0);
         PlayerPrefs.Save();
     }
 
@@ -180,11 +204,13 @@ public class BunkerStoryProgress : MonoBehaviour
     {
         bool hadAny = PlayerPrefs.HasKey(DayKey)
                    || PlayerPrefs.HasKey(IntroSeenKey)
-                   || PlayerPrefs.HasKey(BriefingDoneKey);
+                   || PlayerPrefs.HasKey(BriefingDoneKey)
+                   || PlayerPrefs.HasKey(RadioHintSeenKey);
 
         PlayerPrefs.DeleteKey(DayKey);
         PlayerPrefs.DeleteKey(IntroSeenKey);
         PlayerPrefs.DeleteKey(BriefingDoneKey);
+        PlayerPrefs.DeleteKey(RadioHintSeenKey);
 
         if (hadAny) PlayerPrefs.Save();
     }

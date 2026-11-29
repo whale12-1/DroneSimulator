@@ -1,6 +1,7 @@
 using UnityEngine;
 using TMPro;
 using System.Collections;
+using System.Collections.Generic;
 
 public class AmbushMissionDirector : MonoBehaviour
 {
@@ -23,8 +24,22 @@ public class AmbushMissionDirector : MonoBehaviour
     [SerializeField] private GameObject subtitlePanel;
     [SerializeField] private TMP_Text subtitleText;
 
+    // Очередь титров: событийные реплики (остановка РСЗО) не должны перебивать
+    // титр, который игрок ещё читает, — каждое сообщение ждёт своей очереди.
+    private readonly Queue<SubtitleRequest> pendingSubtitles = new Queue<SubtitleRequest>();
+    private bool subtitleQueueRunning;
+    private float subtitleHideAt;
+
+    private struct SubtitleRequest
+    {
+        public string text;
+        public float duration;
+        public bool force;
+    }
+
     private bool btrDestroyed = false;
     private bool missionEnded = false;
+    private bool himarsStopReported = false;
 
     // Результат, который передадим в MissionController после короткой паузы с титрами.
     private MissionResult pendingResult;
@@ -114,7 +129,16 @@ public class AmbushMissionDirector : MonoBehaviour
         if (himarsStrike != null) himarsStrike.enabled = true;
         if (btrAI != null) btrAI.enabled = true;
 
+        // Титр-подсказка о разведке: идёт сразу после стартовых титров, когда ввод уже
+        // разблокирован, — игрок читает его, продолжая осматривать район.
+        ShowSubtitle("РАЗВЕДКА: Ведите разведку, пока не увидите цель. Только тогда переходите к удару.", 5f);
+        yield return new WaitForSeconds(5f);
+
         ShowSubtitle("ЦЕЛЬ: Уничтожьте БТР прикрытия! Затем не дайте РСЗО уйти.", 5f);
+
+        // Остановка РСЗО на огневой позиции — отдельное событие: патруль завершает
+        // маршрут независимо от смерти БТР, поэтому следим за ним параллельно.
+        StartCoroutine(WatchHimarsFiringPosition());
 
         // --- ФАЗА 3: ЖДЕМ СМЕРТИ БТР ---
         while (btrHealth != null && btrHealth.currentHealth > 0)
@@ -122,6 +146,10 @@ public class AmbushMissionDirector : MonoBehaviour
 
         btrDestroyed = true;
         ShowSubtitle("БТР УНИЧТОЖЕН! Внимание, РСЗО начинает отступление!", 4f);
+
+        // Если РСЗО уже дошла до огневой позиции в этом же кадре, StartRetreat
+        // сбросит IsFinished — поэтому фиксируем остановку до вызова отступления.
+        TryReportHimarsFiringPosition();
 
         // ПРИНУДИТЕЛЬНО ЗАПУСКАЕМ ОТСТУПЛЕНИЕ ХАЙМЕРСА
         if (himarsPatrol != null)
@@ -212,6 +240,10 @@ public class AmbushMissionDirector : MonoBehaviour
 
     private void ShowSubtitle(string text, float duration, bool force = false)
     {
+        // Новый титр отменяет запланированное скрытие предыдущего: иначе «протухший»
+        // Invoke погасил бы только что показанный текст в том же кадре.
+        CancelInvoke(nameof(HideSubtitle));
+
         SettingsService service = SettingsService.Instance;
         if (!force && service != null && service.Data != null && service.Data.gameplay != null && !service.Data.gameplay.subtitlesEnabled)
         {
@@ -231,12 +263,84 @@ public class AmbushMissionDirector : MonoBehaviour
             subtitleText.text = text;
         }
 
+        // До этого момента титр считается «читаемым»: очередь реплик ориентируется
+        // на него и не накладывает следующее сообщение поверх текущего.
+        subtitleHideAt = duration > 0f ? Time.time + duration : float.PositiveInfinity;
+
         if (duration > 0 && !missionEnded)
             Invoke(nameof(HideSubtitle), duration);
     }
 
     private void HideSubtitle()
     {
+        subtitleHideAt = 0f;
         if (subtitlePanel != null) subtitlePanel.SetActive(false);
+    }
+
+    // Показать титр, не перебивая текущий: реплика встаёт в очередь и ждёт,
+    // пока игрок дочитает сообщение, показанное сценарием фазы.
+    private void QueueSubtitle(string text, float duration, bool force = false)
+    {
+        pendingSubtitles.Enqueue(new SubtitleRequest { text = text, duration = duration, force = force });
+
+        if (!subtitleQueueRunning && isActiveAndEnabled)
+            StartCoroutine(ProcessSubtitleQueue());
+    }
+
+    private IEnumerator ProcessSubtitleQueue()
+    {
+        subtitleQueueRunning = true;
+
+        while (pendingSubtitles.Count > 0 && !missionEnded)
+        {
+            SubtitleRequest request = pendingSubtitles.Dequeue();
+
+            while (!missionEnded && Time.time < subtitleHideAt)
+                yield return null;
+
+            if (missionEnded) break;
+
+            ShowSubtitle(request.text, request.duration, request.force);
+        }
+
+        subtitleQueueRunning = false;
+    }
+
+    // РСЗО встаёт на огневую позицию в момент завершения маршрута патруля
+    // (VehiclePatrol.CompleteRoute → IsFinished) — тогда же HimarsStrike начинает залп.
+    // Именно в эту секунду игроку пора переходить на ударный борт.
+    private IEnumerator WatchHimarsFiringPosition()
+    {
+        if (himarsPatrol == null) yield break;
+
+        while (!missionEnded && !himarsPatrol.IsFinished)
+        {
+            // Машину подбили по дороге — «остановки на позиции» уже не будет.
+            if (himarsHealth != null && himarsHealth.currentHealth <= 0f) yield break;
+            yield return null;
+        }
+
+        if (missionEnded) yield break;
+
+        TryReportHimarsFiringPosition();
+    }
+
+    // Реплика показывается один раз — на первой же подтверждённой остановке РСЗО.
+    private void TryReportHimarsFiringPosition()
+    {
+        if (himarsStopReported || missionEnded || himarsPatrol == null || !himarsPatrol.IsFinished)
+            return;
+
+        if (himarsHealth != null && himarsHealth.currentHealth <= 0f)
+            return;
+
+        himarsStopReported = true;
+
+        // Если БТР ещё цел, целей две — и разумнее начать с прикрытия.
+        string message = btrDestroyed
+            ? "РСЗО ВСТАЛА НА ПОЗИЦИЮ! Переключайтесь на ударный дрон и добивайте её, пока она не ушла."
+            : "РСЗО ВСТАЛА НА ПОЗИЦИЮ! Пора переключаться на ударный дрон: уничтожьте обе машины";
+
+        QueueSubtitle(message, 6f);
     }
 }
