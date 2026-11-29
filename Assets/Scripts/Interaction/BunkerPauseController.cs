@@ -13,6 +13,8 @@ public class BunkerPauseController : MonoBehaviour
     [SerializeField] private PlayerController playerController;
     [SerializeField] private GameObject settingsNotice;
     [SerializeField] private SettingsPanel settingsPanel;
+    [Tooltip("Кровать бункера: пока идёт сон, пауза не открывается, чтобы не мешать переходу на следующий день.")]
+    [SerializeField] private BunkerBedInteractable bed;
 
     public static bool IsPaused { get; private set; }
 
@@ -23,6 +25,8 @@ public class BunkerPauseController : MonoBehaviour
 
     private void Awake()
     {
+        if (bed == null) bed = FindAnyObjectByType<BunkerBedInteractable>(FindObjectsInactive.Include);
+
         BunkerModalStack.Register(this);
     }
 
@@ -44,6 +48,10 @@ public class BunkerPauseController : MonoBehaviour
     private void OnDisable()
     {
         GameStateMachine.StateChanged -= OnStateChanged;
+
+        // Пауза звука не должна «протечь» в следующую сцену или в MainMenu.
+        AudioListener.pause = false;
+
         ReleaseInput();
     }
 
@@ -58,6 +66,12 @@ public class BunkerPauseController : MonoBehaviour
             return;
 
         if (restorer != null && restorer.IsRestoring)
+            return;
+
+        // Сон на кровати ведёт собственную последовательность (затемнение, перемотка
+        // до 06:00, AdvanceDay). Пауза поверх неё конфликтовала бы с переходом на
+        // следующий день, поэтому во время сна Esc игнорируется.
+        if (bed != null && bed.IsSleeping)
             return;
 
         if (GameStateMachine.Current != GameState.Gameplay && GameStateMachine.Current != GameState.Paused)
@@ -110,6 +124,10 @@ public class BunkerPauseController : MonoBehaviour
 
         IsPaused = false;
 
+        // Звук возвращается вместе с игрой: AudioListener.pause глушит весь мир,
+        // а клики UI остаются слышны благодаря ignoreListenerPause в UISoundService.
+        AudioListener.pause = false;
+
         if (wasPaused) UISoundService.PlayPause();
 
         // Общий координатор: если поверх паузы случайно осталось другое окно,
@@ -145,6 +163,8 @@ public class BunkerPauseController : MonoBehaviour
 
         IsPaused = false;
 
+        AudioListener.pause = false;
+
         Time.timeScale = 1f;
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
@@ -167,6 +187,11 @@ public class BunkerPauseController : MonoBehaviour
 
         IsPaused = true;
 
+        // Пауза глушит игровой звук. Субтитры и анимация руки переведены на scaled-время,
+        // поэтому замирают синхронно; клики по кнопкам паузы идут через
+        // UISoundService с ignoreListenerPause = true и остаются слышны.
+        AudioListener.pause = true;
+
         BunkerModalStack.Apply();
 
         if (GameStateMachine.CanTransitionTo(GameState.Paused))
@@ -188,6 +213,7 @@ public class BunkerPauseController : MonoBehaviour
                 pausePanel.SetActive(false);
 
             IsPaused = false;
+            AudioListener.pause = false;
             Time.timeScale = 1f;
             ReleaseInput();
         }

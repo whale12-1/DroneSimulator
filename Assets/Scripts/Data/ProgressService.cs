@@ -37,6 +37,37 @@ public static class ProgressService
 
     public static SaveData Data => data ??= Load();
 
+    // При выключенном Domain Reload статические поля переживают перезапуск
+    // Play Mode. Сброс в SubsystemRegistration гарантирует «первый вход»:
+    // пустая память и удалённый устаревший progress.json.
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetRuntimeState()
+    {
+        data = null;
+
+        if (ProgressPolicy.PersistProgress) return;
+
+        DeleteStoredSaveFile("новая сессия без сохранений");
+        Debug.Log("[ProgressService] persistProgress = false: прогресс миссий живёт только в памяти, " +
+                  "progress.json не читается и не пишется.");
+    }
+
+    // Чистим только файл прогресса миссий; settings.json не трогаем.
+    private static void DeleteStoredSaveFile(string reason)
+    {
+        try
+        {
+            if (!File.Exists(SavePath)) return;
+
+            File.Delete(SavePath);
+            Debug.Log($"[ProgressService] Удалён устаревший progress.json ({reason}).");
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning($"[ProgressService] Не удалось удалить progress.json ({reason}): {e.Message}");
+        }
+    }
+
     public static bool IsUnlocked(MissionDefinition m)
     {
         if (m == null) return false;
@@ -164,6 +195,10 @@ public static class ProgressService
 
     private static SaveData Load()
     {
+        // Тестовый режим: старый файл не загружаем, даже если удалить его не удалось.
+        if (!ProgressPolicy.PersistProgress)
+            return new SaveData();
+
         SaveData loaded = null;
 
         if (File.Exists(SavePath))
@@ -192,6 +227,9 @@ public static class ProgressService
 
     public static void Save()
     {
+        // persistProgress = false: результат остаётся в памяти сессии, на диск не пишется.
+        if (!ProgressPolicy.PersistProgress) return;
+
         try
         {
             File.WriteAllText(SavePath, JsonUtility.ToJson(Data, true));
@@ -205,6 +243,13 @@ public static class ProgressService
     public static void ResetProgress()
     {
         data = new SaveData();
+
+        if (!ProgressPolicy.PersistProgress)
+        {
+            DeleteStoredSaveFile("сброс прогресса");
+            return;
+        }
+
         Save();
     }
 }

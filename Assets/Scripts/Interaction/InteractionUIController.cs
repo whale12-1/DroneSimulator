@@ -76,6 +76,11 @@ public class InteractionUIController : MonoBehaviour
         if (sittingHintGroup != null) sittingHintGroup.alpha = 0f;
     }
 
+    // Окна «Магазин» и «Карта миссий» — пустые legacy-контейнеры (в бункере
+    // магазин реализован 3D-витриной DroneShopController). Time.timeScale и курсор
+    // здесь больше НЕ трогаются: единственный владелец глобального состояния —
+    // BunkerModalStack, иначе прямое timeScale = 0/1 конфликтовало с рабочим
+    // столом, панелью миссий и паузой.
     public void OpenShop()
     {
         lastOpenTime = Time.unscaledTime;
@@ -83,18 +88,12 @@ public class InteractionUIController : MonoBehaviour
         if (shopGroup != null) shopGroup.alpha = 1f;
         HideHint();
         HideSittingHint();
-        Cursor.lockState = CursorLockMode.None;
-        Cursor.visible = true;
-        Time.timeScale = 0f;
     }
 
     public void CloseShop()
     {
         currentOpenWindow = 0;
         if (shopGroup != null) shopGroup.alpha = 0f;
-        Cursor.lockState = CursorLockMode.Locked;
-        Cursor.visible = false;
-        Time.timeScale = 1f;
     }
 
     public void OpenMissionBoard()
@@ -104,17 +103,11 @@ public class InteractionUIController : MonoBehaviour
         if (missionBoardGroup != null) missionBoardGroup.alpha = 1f;
         HideHint();
         HideSittingHint();
-        Cursor.lockState = CursorLockMode.None;
-        Cursor.visible = true;
-        Time.timeScale = 0f;
     }
 
     public void CloseMissionBoard()
     {
         currentOpenWindow = 0;
         if (missionBoardGroup != null) missionBoardGroup.alpha = 0f;
-        Cursor.lockState = CursorLockMode.Locked;
-        Cursor.visible = false;
-        Time.timeScale = 1f;
     }
 }

@@ -11,6 +11,10 @@ public class MissionMenuController : MonoBehaviour
 
     private float lastOpenTime;
 
+    // Панель миссий открыта. Слушатель — DesktopIconBadge: красный кружок
+    // «непрочитано» на иконке гаснет ровно в момент открытия раздела.
+    public event System.Action Opened;
+
     public bool IsOpen { get; private set; }
     public float LastClosedTime { get; private set; } = -10f;
 
@@ -103,6 +107,8 @@ public class MissionMenuController : MonoBehaviour
         // Время и курсор выставляет общий координатор: он учитывает остальные
         // открытые окна (например, рабочий стол, поверх которого мы открылись).
         BunkerModalStack.Apply();
+
+        Opened?.Invoke();
     }
 
     public void CloseMissionMenu()

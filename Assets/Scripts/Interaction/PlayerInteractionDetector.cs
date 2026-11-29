@@ -8,6 +8,18 @@ public class PlayerInteractionDetector : MonoBehaviour
     [SerializeField] private LayerMask interactableLayer;
     [SerializeField] private InteractionUIController uiController;
 
+    // Наведён ли игрок на доступный для взаимодействия объект (рация, стул, терминал).
+    // Читается центральной точкой-прицелом (CenterReticleController), чтобы не делать
+    // второй рейкаст из камеры и не расходиться с подсказкой [E].
+    public bool HasInteractable { get; private set; }
+
+    private void OnDisable()
+    {
+        // Пауза выключает детектор (BunkerPauseController.BlockInput): без сброса
+        // прицел остался бы «наведённым» после возврата в игру.
+        HasInteractable = false;
+    }
+
     private void Update()
     {
         if (playerCamera == null) return;
@@ -17,6 +29,7 @@ public class PlayerInteractionDetector : MonoBehaviour
         // поверх терминала, а рейкаст продолжал выполняться при Time.timeScale = 0.
         if (BunkerModalStack.AnyOpen)
         {
+            HasInteractable = false;
             if (uiController != null) uiController.HideHint();
             return;
         }
@@ -28,6 +41,8 @@ public class PlayerInteractionDetector : MonoBehaviour
 
             if (interactable != null && interactable.CanInteract(gameObject))
             {
+                HasInteractable = true;
+
                 if (uiController != null)
                     uiController.ShowHint(interactable.GetInteractionPrompt());
 
@@ -35,11 +50,50 @@ public class PlayerInteractionDetector : MonoBehaviour
                 {
                     interactable.Interact(gameObject);
                 }
+
+                HandleSecondaryAction(interactable);
                 return;
             }
         }
 
+        HasInteractable = false;
+
         if (uiController != null)
             uiController.HideHint();
+    }
+
+    // R и колесо мыши — дополнительное действие при взгляде на объект (радио).
+    // Работает только если объект в фокусе и сам подтверждает готовность через
+    // ISecondaryInteractable, поэтому остальные интеракторы не затронуты.
+    private void HandleSecondaryAction(IInteractable interactable)
+    {
+        if (!(interactable is ISecondaryInteractable secondary)) return;
+        if (!secondary.CanInteractSecondary(gameObject)) return;
+
+        float direction = 0f;
+        bool triggered = false;
+
+        Keyboard keyboard = Keyboard.current;
+        if (keyboard != null && keyboard.rKey.wasPressedThisFrame)
+            triggered = true;
+
+        Mouse mouse = Mouse.current;
+        if (mouse != null)
+        {
+            float scroll = mouse.scroll.ReadValue().y;
+
+            if (scroll > 0.01f)
+            {
+                direction = 1f;
+                triggered = true;
+            }
+            else if (scroll < -0.01f)
+            {
+                direction = -1f;
+                triggered = true;
+            }
+        }
+
+        if (triggered) secondary.OnSecondaryInteract(gameObject, direction);
     }
 }

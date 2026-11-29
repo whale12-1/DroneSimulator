@@ -1,0 +1,196 @@
+using System;
+using UnityEngine;
+
+// Сюжетный прогресс бункера: прожитые сутки и флаги стартовых сцен.
+//
+// По умолчанию прогресс живёт только в памяти текущей сессии. Он переживает
+// переходы Bunker(main) -> миссия -> Bunker(main), но обнуляется при каждом
+// входе в Play Mode / запуске билда: день = 1, интро и брифинг не пройдены,
+// старые тестовые ключи BunkerStory.* вычищаются из PlayerPrefs. Это удобно,
+// чтобы проверять сюжет «как в первый раз» обычным запуском Boot -> MainMenu ->
+// Bunker(main) — и при этом не терять прогресс внутри одного прогона.
+//
+// Запись в PlayerPrefs включается только когда одновременно включены
+// persistProgress у компонента и ProgressPolicy.PersistProgress (единый
+// выключатель сохранений всего прогресса).
+public class BunkerStoryProgress : MonoBehaviour
+{
+    public const string DayKey = "BunkerStory.Day";
+    public const string IntroSeenKey = "BunkerStory.IntroSeen";
+    public const string BriefingDoneKey = "BunkerStory.BriefingDone";
+
+    private const int FirstDay = 1;
+
+    // Память текущей сессии: переживает переходы между сценами, но сбрасывается
+    // при каждом входе в Play Mode / запуске игры.
+    private static int sessionDay = FirstDay;
+    private static bool sessionIntroSeen;
+    private static bool sessionBriefingDone;
+    private static bool sessionInitialized;
+
+    [Header("Сохранение прогресса")]
+    [Tooltip("Выключено (по умолчанию): прогресс только в памяти сессии, PlayerPrefs не используется. " +
+             "Сохранение включается, только если включены И этот флаг, И ProgressPolicy.PersistProgress.")]
+    [SerializeField] private bool persistProgress = false;
+
+    [Header("Сброс при старте (для тестов)")]
+    [Tooltip("Сбросить сюжетный прогресс в начале сцены, даже если persistProgress включён.")]
+    [SerializeField] private bool resetOnStart = false;
+
+    [Header("Отладка")]
+    [SerializeField] private bool verboseLogging = true;
+
+    // Текущие сутки. Растёт при сне на кровати, событие OnDayPassed даёт точку
+    // расширения для будущих сюжетных этапов и веток.
+    public int CurrentDay { get; private set; } = FirstDay;
+
+    // Показана ли стартовая реплика героя («Я в бункере, что мне делать?»).
+    public bool IntroSeen { get; private set; }
+
+    // Завершён ли брифинг командира по рации.
+    public bool BriefingDone { get; private set; }
+
+    // Итоговый режим: глобальный выключатель сохранений имеет приоритет.
+    public bool PersistProgress => persistProgress && ProgressPolicy.PersistProgress;
+
+    public event Action<int> OnDayPassed;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetSessionState()
+    {
+        sessionDay = FirstDay;
+        sessionIntroSeen = false;
+        sessionBriefingDone = false;
+        sessionInitialized = false;
+    }
+
+    private void Awake()
+    {
+        if (PersistProgress)
+        {
+            if (resetOnStart) ResetToFirstRun();
+            else Load();
+
+            return;
+        }
+
+        // Тестовый режим: первый вход в сессии инициализирует память «как в
+        // первый раз», а возврат из миссии продолжает уже накопленный прогресс.
+        if (resetOnStart || !sessionInitialized)
+        {
+            ResetToFirstRun();
+            sessionInitialized = true;
+
+            return;
+        }
+
+        CurrentDay = sessionDay;
+        IntroSeen = sessionIntroSeen;
+        BriefingDone = sessionBriefingDone;
+
+        Log($"Сессия продолжена из памяти: day = {CurrentDay}, intro = {IntroSeen}, briefing = {BriefingDone}");
+    }
+
+    private void Load()
+    {
+        CurrentDay = Mathf.Max(FirstDay, PlayerPrefs.GetInt(DayKey, FirstDay));
+        IntroSeen = PlayerPrefs.GetInt(IntroSeenKey, 0) == 1;
+        BriefingDone = PlayerPrefs.GetInt(BriefingDoneKey, 0) == 1;
+
+        Log($"Загружено из PlayerPrefs: day = {CurrentDay}, intro = {IntroSeen}, briefing = {BriefingDone}");
+    }
+
+    private void ResetToFirstRun()
+    {
+        ClearStoredProgress();
+
+        CurrentDay = FirstDay;
+        IntroSeen = false;
+        BriefingDone = false;
+
+        StoreSession();
+
+        Log("Прогресс сброшен к первому запуску: day = 1, intro = false, briefing = false");
+    }
+
+    // Память сессии обновляется при каждом изменении прогресса, чтобы возврат
+    // из миссии в бункер видел уже пройденный брифинг и прожитые сутки.
+    private void StoreSession()
+    {
+        sessionDay = CurrentDay;
+        sessionIntroSeen = IntroSeen;
+        sessionBriefingDone = BriefingDone;
+        sessionInitialized = true;
+    }
+
+    // Увеличивает счётчик суток, сохраняет (если включено) и поднимает событие.
+    public int AdvanceDay()
+    {
+        CurrentDay = Mathf.Max(FirstDay, CurrentDay + 1);
+        Save();
+
+        Log($"Прожиты сутки: CurrentDay = {CurrentDay}");
+        OnDayPassed?.Invoke(CurrentDay);
+        return CurrentDay;
+    }
+
+    public void MarkIntroSeen()
+    {
+        if (IntroSeen) return;
+
+        IntroSeen = true;
+        Save();
+
+        Log("Стартовая реплика показана: IntroSeen = true");
+    }
+
+    public void MarkBriefingDone()
+    {
+        if (BriefingDone) return;
+
+        BriefingDone = true;
+        Save();
+
+        Log("Брифинг командира завершён: BriefingDone = true");
+    }
+
+    // Кнопка/метод сброса для тестирования: видна в контекстном меню компонента
+    // (три точки в Inspector) и доступна другим скриптам.
+    [ContextMenu("Сбросить сюжетный прогресс")]
+    public void ResetStoryProgress()
+    {
+        ResetToFirstRun();
+    }
+
+    private void Save()
+    {
+        StoreSession();
+
+        if (!PersistProgress) return;
+
+        PlayerPrefs.SetInt(DayKey, CurrentDay);
+        PlayerPrefs.SetInt(IntroSeenKey, IntroSeen ? 1 : 0);
+        PlayerPrefs.SetInt(BriefingDoneKey, BriefingDone ? 1 : 0);
+        PlayerPrefs.Save();
+    }
+
+    // Чистим только тестовые ключи ветки бункера, не трогая настройки и прогресс
+    // миссий (settings.json / progress.json).
+    private void ClearStoredProgress()
+    {
+        bool hadAny = PlayerPrefs.HasKey(DayKey)
+                   || PlayerPrefs.HasKey(IntroSeenKey)
+                   || PlayerPrefs.HasKey(BriefingDoneKey);
+
+        PlayerPrefs.DeleteKey(DayKey);
+        PlayerPrefs.DeleteKey(IntroSeenKey);
+        PlayerPrefs.DeleteKey(BriefingDoneKey);
+
+        if (hadAny) PlayerPrefs.Save();
+    }
+
+    private void Log(string message)
+    {
+        if (verboseLogging) Debug.Log($"[BunkerStory] {message}", this);
+    }
+}

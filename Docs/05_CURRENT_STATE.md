@@ -1,6 +1,6 @@
 # 05 — Текущее состояние проекта
 
-Дата аудита: **21.11.2026**. Обновлено: **22.11.2026** (унификация UI и вёрстка `MainMenu` / `Bunker(main)`). Оценка сделана по коду и ассетам (комментариев-маркеров `TODO/FIXME` в проекте **нет** — их искали по всем `.cs`).
+Дата аудита: **21.11.2026**. Обновлено: **22.11.2026** (унификация UI и вёрстка `MainMenu` / `Bunker(main)`); **25.11.2026** — ветка `bunker/story`: новый реквизит `BunkerStoryProps` в `Bunker(main)` (кровать, рация, радио), исправление субтитров и viewmodel-рука, а затем **замена примитивной руки на Mixamo-модель** с обрезанными клипами `WalkieReach` / `WalkieHold` (§17); **26.11.2026** — магазин-витрина дронов на рабочем столе `ComputerOS` (3D-сцена над деревянным столом, см. §3.7 в `02_SCENES_OVERVIEW.md`); **27.11.2026** — точка-прицел и часы рабочего стола (§20), затем часы встроены в правый край `TerminalFooter`, подсказка `Esc / E — выйти` перенесена в центр, прицел увеличен до 7 px (§21). **28.11.2026** — пакет исправлений бункера: время идёт в `ComputerOS`/«Миссиях»/магазине (`FreezesTime`), звук на паузе (`AudioListener.pause`), scaled-субтитры с `interrupt`, пауза запрещена во сне, свободные 360° и новое кадрирование витрины, бейдж «непрочитано» на `Btn_Missions`, пылинки и редкое мерцание двух ламп (§22); тогда же введён тестовый режим без сохранения прогресса (§23). Оценка сделана по коду и ассетам (комментариев-маркеров `TODO/FIXME` в проекте **нет** — их искали по всем `.cs`).
 
 ---
 
@@ -34,10 +34,13 @@
 * ✅ Единый тактический стиль UI бункера (22.11.2026): `MissionSelectPanel` — непрозрачный терминал с рамкой, **вертикальным списком карточек 840×150** (было горизонтальная лента 400×400), детали 860×814, красный `#DB143D` у «Назад»/«Запустить»; `PausePanel` — модалка 560×620 с металлическими кнопками 460×60, красным выходом и футером-подсказкой; подсказки взаимодействия — компактные белые надписи 20/18 px с обводкой `Outline`, без плашек (`InteractionHint` на 75 % высоты, `SittingHint` у нижнего края — см. §9.5); `ComputerOS` — металлическая иконка «МИССИИ» 160×160 + декоративные шапка/футер терминала (логика ввода и `Time.timeScale` не менялись). Удалены просвечивание рабочего стола сквозь меню миссий, тёмный заголовок на светлом фоне, «вымытая» полупрозрачная плашка списка и внутренние линии спрайтов-плашек поверх текста. Невидимость карточек списка исправлена отдельно — см. §9.6.
 * ✅ Пауза (`Esc`), настройки, выход в главное меню.
 * ✅ (22.11.2026) Единый координатор модальных окон `BunkerModalStack`: `Time.timeScale` и курсор больше не правятся каждым окном по отдельности; закрытие панели миссий без открытого ОС возвращает управление, прямой старт `Bunker(main)` доводит FSM до `Gameplay` (пауза работает).
+* ✅ (25.11.2026) Игровое время и сон: `BunkerTimeManager` на объекте `BunkerStory` (старт `06:00`, `1 реальная секунда = 1 игровая минута`, смена суток при переходе через `06:00`), HUD `ДЕНЬ N  |  HH:mm` на `InteractionCanvas/StoryClockHUD`, ускоренная перемотка часов на чёрном экране при сне на кровати ровно до `06:00` следующего дня (см. §15).
 * ✅ Кнопка «Сброс» в настройках паузы (22.11.2026): работает и мгновенно обновляет строки. Раньше persistent `OnClick` имел `m_Target: {fileID: 0}` (вызов не выполнялся), а `resetButton` не был назначен — теперь кнопка ищется по имени и подписывается кодом. Сама кнопка живёт в `SettingsPanel.prefab`, сценовый дубликат удалён.
 * ✅ Возврат из миссии с восстановлением позы за компьютером (`BunkerStateRestorer`).
-* ⚠️ Окна «Магазин» и «Карта миссий» в `InteractionUIController` — пустые контейнеры без контента.
-* ⚠️ Нет выбора/покупки дронов в бункере (только миссии).
+* ✅ (26.11.2026) **Магазин-витрина дронов.** Иконка «МАГАЗИН» (`ComputerOS/Btn_Shop`) открывает не плоское окно, а 3D-сцену над деревянным столом: включается `DroneShopCamera` (без `AudioListener`) и мягкая подсветка, рабочий стол временно скрывается, над столешницей парит витринная копия дрона (без физики, камер и скриптов полёта) с вращающимися винтами. Работают вращение 360° мышью (`R` — сброс ракурса), листание `A`/`D`/`←`/`→` между «Дрон-разведчик» и «Страйк-дрон», панель ТТХ и блок «Теория и практика применения». На выходе (`Esc` / «НАЗАД») копия удаляется со стола (0 объектов `DroneShopStage`), камера компьютера и рабочий стол восстанавливаются. Подробности и координаты — §3.7 в `02_SCENES_OVERVIEW.md`.
+* ✅ (27.11.2026) **Точка-прицел и часы рабочего стола.** `InteractionCanvas/CenterReticle` — круглая точка **7 px** в центре (`alpha 0.55`, тёмная подложка **11.5 px**): при наведении на доступный объект плавно растёт до ≈11.6 px и `alpha 0.95`, полностью исчезает при любом модальном окне (`BunkerModalStack.AnyOpen`) и разблокированном курсоре. `ComputerOS/TerminalFooter/DesktopClock` — часы рабочего стола одной строкой `ДЕНЬ N  |  ЧЧ:ММ` в правом краю нижней панели терминала (без плашки и красных полос, в стиле `TerminalHeader/Right`): те же `BunkerTimeManager`/`BunkerStoryProgress`, что у HUD, видны только на рабочем столе (скрываются в «Миссиях», «Магазине» и при закрытии ОС). Подробности — §3.8 в `02_SCENES_OVERVIEW.md`, §4.5 в `03_CORE_SCRIPTS.md`, Play-проверки — §20 и §21.
+* ⚠️ Окна «Магазин» и «Карта миссий» в `InteractionUIController` (`ShopWindow` в `InteractionCanvas`) остаются пустыми контейнерами без контента: магазин бункера реализован отдельным 3D-режимом и их не использует.
+* ⚠️ Покупки за кредиты и выдачи бортов пока нет — витрина информационная, выбор дрона по-прежнему происходит в миссиях.
 
 ### `PreparingDemo`
 * ✅ 3 главы обучения с текстами инструктора, переключением окружения и респавном дрона.
@@ -61,7 +64,7 @@
 
 ### Сквозные системы
 * ✅ FSM + шина `GameEvents` + единый контракт урона `IDamageable`.
-* ✅ Прогресс: `progress.json`, очки, лучшие времена, повторные прохождения, разблокировки.
+* ✅ Прогресс: `progress.json`, очки, лучшие времена, повторные прохождения, разблокировки. **С 28.11.2026** сохранения прогресса временно отключены единым флагом `ProgressPolicy.PersistProgress = false`: каждый запуск начинается «как в первый раз», внутри сессии прогресс живёт в памяти (см. §23).
 * ✅ Настройки: `settings.json` с версионированием и атомарной записью; применение на каждой сцене. Сброс возвращает дефолты `SettingsData` (включая `fpsMouseSensitivity` = 1.0 — было 1.67) и сразу проставляет `version = SchemaVersion` (**4**).
 * ✅ Аудит настроек (22.11.2026): `SchemaVersion 4` + `SettingsData.version = 4` (свежий объект не проходит миграцию); разрешение хранится в пикселях (`resolutionWidth/Height`, легаси `resolutionIndex` только для миграции); `windowMode` — единственный источник истины, `fullscreen` — производное зеркало; лимит FPS принудительно отключает VSync; Motion Blur исправлен (была инверсия + нулевая интенсивность) и ограничен бункером (`!SettingsScope.IsMission`); добавлен `Resources/Audio/MainMixer.mixer` (7 шин + Exposed Parameters), `AudioListener` в `MainMenu`, звук видео-фона выведен в шину `Music`, `duckOnMenus` реализован; `showInteractionHints` скрывает и нижнюю подсказку; счётчик FPS работает в `MainMenu`; кнопки меню/паузы/настроек и посадка на стул озвучены процедурными клипами.
 * ✅ Удалены 5 неиспользуемых настроек (22.11.2026): «Туман у дрона», «Дисторсия объектива», «Искажения РЭБ», «Усиление ПНВ» (вкладка «Графика», 17 → 13) и «Уменьшить опасные эффекты» (вкладка «Геймплей», 13 → 12). Из `SettingsData` убраны `graphics.droneFog`, `graphics.droneFogDensity`, `graphics.droneLensDistortion`, `graphics.ewVisualDistortion`, `graphics.nightVisionGain` и `gameplay.reduceDangerousEffects`; `EWReceiver.VisualScale` фиксирован в 1, шум РЭБ рисуется всегда. Старый `settings.json` читается без ошибок (ключи, которых нет в классе, игнорируются `JsonUtility`). Проверено в Play Mode: `MainMenu` и `Bunker(main)` — «Графика» 13 пунктов, «Геймплей» 12, переключение вкладок, изменение настроек и «Сброс» работают без ошибок. (Позже, в аудите настроек 22.11.2026, `SchemaVersion` поднят до 4 — см. §7.)
@@ -155,7 +158,7 @@
 
 ## 5. Риски при ближайших изменениях
 
-1. **Domain Reload / Enter Play Mode Options.** `GameStateMachine`, `MissionContext`, `EWService.BoundaryJamIntensity`, `ProgressService.data`, `SettingsService.Instance` — статические. При отключённом Domain Reload состояние протечёт между запусками; обнуления сейчас нет (`GameEvents.ClearAll()` не вызывается).
+1. **Domain Reload / Enter Play Mode Options.** `GameStateMachine`, `MissionContext`, `EWService.BoundaryJamIntensity`, `ProgressService.data`, `SettingsService.Instance` — статические. При отключённом Domain Reload состояние протечёт между запусками. **С 28.11.2026** прогресс защищён: `ProgressService`, `MissionContext` и `BunkerStoryProgress` обнуляют статику в `[RuntimeInitializeOnLoadMethod(SubsystemRegistration)]`; для `GameStateMachine`/`EWService` обнуления по-прежнему нет (`GameEvents.ClearAll()` не вызывается).
 2. **Удаление «лишних» сцен.** `SceneLoader.IsSceneInBuildSettings` ищет по имени — дыры в индексах безопасны, но `SampleScene` и `TerrainDemoScene` надо убрать из Build Settings, иначе они останутся загружаемыми.
 3. **Правка `DroneConfig`.** На него завязаны геймплей, HUD, РЭБ и ПНВ. Удаление «бомбовых» полей сломает `DropHUD`/`DroppedBomb` — удалять нужно вместе.
 4. **Правка UI-префабов.** Editor-билдеры (`MissionSelectPanelBuilder`, `SettingsPanelPrefabBuilder`) могут перезаписать ручные изменения: сначала правьте билдер, потом префаб.
@@ -555,7 +558,596 @@
 | Повторный переход главы | клон модуля очищен, корневых PS-объектов **0** |
 | Консоль Unity | **0 ошибок** |
 
+---
+
+## 13. Ветка `bunker/story`: реквизит бункера (25.11.2026)
+
+Задача: заменить три устаревших пропса в `Bunker(main)` новыми моделями из «лайков» Sketchfab, сохранив места установки, и привести к новым габаритам простые `BoxCollider`.
+
+### 13.1 Что сделано
+
+| Шаг | Результат |
+|---|---|
+| Получение моделей | `python Tools/sketchfab_fetch.py likes --limit 40 --downloadable` → 3 лайкнутые модели (все `CC Attribution`, все с `.glb`) |
+| Скачивание | `python Tools/sketchfab_fetch.py download <uid> --out Assets/Models/Props/Bunker` (папка вне `_Staging`) |
+| Старые ассеты | Удалены 6 файлов: `Bed_-_Low_Poly_Medieval_CC0_*.glb`, `Telephone_*.glb`, `The_Marconi_radio_set_*.glb` и их `.meta` |
+| Старые объекты сцены | `Prop_MilitaryBed`, `Prop_FieldTelephone`, `Prop_RadioReceiver` удалены из `BunkerStoryProps` (вместе с детьми и коллайдерами) |
+| Новые объекты | `Prop_MilitaryBed` (Asylum Bed), `Prop_WalkieTalkie` (Military Radio Transceiver), `Prop_RadioReceiver` (Citizen Radio) — прямые дети `BunkerStoryProps`, без скриптов |
+| Коллайдеры | По одному `BoxCollider` на корне каждого объекта; `center`/`size` в локальных координатах подобраны так, что мировой AABB коллайдера **точно** совпадает с AABB рендереров. `MeshCollider` и дочерних коллайдеров нет |
+| Сцена | `Assets/Scenes/Bunker(main).unity` сохранена, консоль Unity — **0 ошибок** |
+
+Лицензии, UID и авторы — в `Docs/CREDITS.md`.
+
+### 13.2 Итоговые параметры в сцене
+
+| Объект | Позиция (AABB center) | Поворот (local) | Масштаб | Габариты AABB, м | `BoxCollider`, world |
+|---|---|---|---|---|---|
+| `Prop_MilitaryBed` | `(-1.650, -1.035, -3.520)` | `(270, 0, 0)` | `(0.082, 0.1061, 0.1061)` | `1.090 × 1.098 × 2.051` | `1.090 × 1.098 × 2.051` |
+| `Prop_WalkieTalkie` | `(2.632, -0.121, 0.791)` | `(270, 270, 0)` | `0.0264` | `0.053 × 0.300 × 0.083` | `0.053 × 0.300 × 0.083` |
+| `Prop_RadioReceiver` | `(2.947, -0.376, 3.617)` | `(270, 270, 0)` | `0.713` | `0.236 × 0.232 × 0.380` | `0.236 × 0.232 × 0.380` |
+
+Ориентация и привязка (замеры рейкастами `HandleUtility.IntersectRayMesh` по мешам `Bunker07Anim`):
+
+| Объект | Ориентация | Привязка |
+|---|---|---|
+| Кровать | ножками вниз, изголовье у южной стены, длина вдоль Z | низ ножек `y = -1.5844` = визуальный пол; стена `x = -2.200` (зазор 4.8 мм), стена `z = -4.550` (4.5 мм) |
+| Рация | антенна вверх, лицевая панель (динамик/кнопки) в комнату (`-X`) | задняя стенка `max.x = 2.658` = плоскость панели шкафа `ControlPanel` (зазор 0) |
+| Радио | передняя панель с верньером к оператору (`-X`), верх — вверх | низ `y = -0.492` при столешнице `y = -0.497` (зазор 5 мм); задняя стенка `x = 3.0656` вплотную к панели индикаторов |
+
+Мониторы (`BigScreenAnim02`, `AVGScreenAnim04`) не перекрываются: радио занимает `z = 3.427…3.807`, мониторы заканчиваются на `z ≈ 3.40`. Кровать не пересекает стены/пол; рация не утоплена в шкаф и не пересекает кабели.
+
+### 13.3 Проверка
+
+* Рендеры временной камерой: кровать (крупно, ножки/пол, вид от первого лица), рация (фронт, профиль, вид от первого лица), радио (крупно, вид от первого лица, профиль) — ориентация, материалы (`Shader Graphs/glTF-pbrMetallicRoughness`) и текстуры корректны, левитации и пересечений не видно.
+* Численно: мировой AABB `BoxCollider` каждого объекта совпадает с AABB рендереров до 4-го знака; `Collider` в детях — ровно 1 (`BoxCollider`).
+* Временные скриншоты (`Temp/UnityShots/`) удалены; консоль Unity — 0 записей; сцена сохранена.
+
+### 13.4 Известные нюансы
+
+* На столешнице под `Prop_RadioReceiver` остаются декоративные предметы интерьера `Cup`/`Cup5` (статика `Bunker07Anim`, без коллайдеров). Их объём попадает внутрь AABB радиоприёмника — так же, как у старой модели Marconi; визуально они полностью скрыты корпусом. Убирать/двигать их в этой задаче было нельзя (вне границ правки).
+* Модели `Asylum Bed` и `Citizen Radio` используют встроенные материалы GLB (`Shader Graphs/glTF-pbrMetallicRoughness`), отдельных `.mat`-ассетов в проекте не создавалось.
+* Кровать подогнана неравномерным масштабом (`0.082 × 0.1061 × 0.1061`): исходная модель шире «реальных» `0.9–1.1 м`, поэтому ширина сжата сильнее длины. Пропорции при этом остаются читаемыми (2.05 × 1.09 м).
+
+---
+
+## 14. Ветка `bunker/story`: сюжетная интерактивность (25.11.2026)
+
+Задача: базовая сюжетная интерактивность в `Bunker(main)` — спавн у кровати, сон со сменой суток, стартовые субтитры и звонок рации, брифинг командира, радиоприёмник с переключением волн и `AudioMixer`.
+
+### 14.1 Что сделано
+
+| Область | Результат |
+|---|---|
+| Спавн | `Player.position = (-0.55, -1.60, -3.40)`, `rotation.y = 10°` — у кровати, лицом в комнату; точка проверена `OverlapCapsule` (пересечение только с `COL_Floor`) |
+| Слой | `Prop_MilitaryBed`, `Prop_WalkieTalkie`, `Prop_RadioReceiver` переведены на слой **`Interactable` (7)** — детектор игрока ищет только его (`interactableLayer = 128`) |
+| Кровать | `BunkerBedInteractable`: `E — Спать` → блокировка `PlayerController`/`PlayerInteractionDetector` → `ScreenFader` («Проходят сутки...») → `AdvanceDay()` → плавный возврат → субтитр «День N.» |
+| Рация | `BunkerWalkieTalkieEvent`: первая реплика героя → звонок + пульсирующий `Point Light` → `E — Взять рацию` → модель на `WalkieTalkieHandAnchor` → реплика командира → `OnCommanderBriefingFinished` → звонок/свет off, возврат на стену |
+| Радио | `BunkerRadioController`: `E` — вкл/выкл с фейдом и подсветкой шкалы; `R`/колесо — волна по кругу со щелчком; пустой `tracks` → процедурный шум |
+| Субтитры | `BunkerStorySubtitles` + `StorySubtitles` (плашка, красный спикер, `Outline`); очередь реплик, опциональная озвучка в шине `Voice` |
+| Затемнение | `StoryFade` с существующим `ScreenFader` (unscaled-время), последний сиблинг `InteractionCanvas` |
+| Прогресс | `BunkerStoryProgress` на объекте `BunkerStory`: `CurrentDay`, `IntroSeen`, `BriefingDone`, `OnDayPassed(int)`; **`persistProgress = false` по умолчанию** |
+| Аудио | Группа `RadioMusic` + `RadioVolume` в `Resources/Audio/MainMixer.mixer`; `AudioBus.Radio`; радио следует громкости музыки (и `duckOnMenus`) |
+| Заглушки | `BunkerProceduralAudio`: вызов рации, эфирный шум, щелчок — если `AudioClip` не назначены |
+
+### 14.2 Тестирование без сохранения прогресса
+
+`BunkerStoryProgress.persistProgress` по умолчанию **выключен**:
+
+* прогресс живёт только в полях компонента (сессия), `PlayerPrefs` не пишется;
+* в `Awake()` удаляются ключи `BunkerStory.Day`, `BunkerStory.IntroSeen`, `BunkerStory.BriefingDone` (если были);
+* каждый вход в `Bunker(main)` — «как в первый раз»: `CurrentDay = 1`, `IntroSeen = false`, `BriefingDone = false`, стартовая реплика и звонок повторяются;
+* сон в текущей сессии увеличивает день (`День 2.` и т.д.);
+* включение галочки переводит класс на `PlayerPrefs` (запись в `AdvanceDay`/`MarkIntroSeen`/`MarkBriefingDone`);
+* `ResetStoryProgress()` (контекстное меню компонента) сбрасывает поля и чистит ключи.
+
+### 14.3 Проверка (Play Mode, `Bunker(main)`, 25.11.2026)
+
+| Сценарий | Результат |
+|---|---|
+| Запуск сцены | `fsm = Gameplay`, `timeScale = 1`, `Player` в `(-0.550, -1.612, -3.400)` (осел на пол), `ReturnedFromMission = false` — спавн не перезаписан |
+| Стартовая реплика | `StorySubtitles.alpha = 1`, `speaker = «Персонаж»`, текст «Так, я в бункере. Что я буду делать?»; после завершения — `alpha = 0`, `IntroSeen = true` |
+| Звонок рации | `IsRinging = true`, `AudioSource.isPlaying = true`, клип `Bunker_WalkieRing` (процедурный), `GlowLight.intensity ≈ 0.61` (пульсация) |
+| Взятие рации | рация → `Main Camera/WalkieTalkieHandAnchor` (`localPos 0.200,-0.160,0.340`), коллайдер выключен, звонок и свет off, субтитр командира |
+| Завершение брифинга | `BriefingDone = true`, модель вернулась в `BunkerStoryProps` с исходными `localPos (2.804,-0.492,1.097)` и `scale 0.0264`, коллайдер включён, повторное взаимодействие недоступно |
+| Сон | затемнение с текстом «Проходят сутки...», `PlayerController`/детектор выключены на время перехода и включены обратно, `CurrentDay = 2`, субтитр «День 2.» |
+| Радио | `E` → `isOn = true`, процедурный `Bunker_RadioStatic`, `DialLight` включён; `R`/колесо → щелчок в шине `SFX`; повторный `E` → `isOn = false`, свет off, плавное затухание |
+| Микшер | `FindMatchingGroups("RadioMusic") = 1`, Exposed Parameters = 8 (добавлен `RadioVolume`), `RadioSpeaker` в группе `RadioMusic`, `RingAudio`/`SwitchClick` — `SFX` |
+| Консоль Unity | **0 ошибок и 0 предупреждений** |
+
+### 14.4 Известные ограничения
+
+* В бункере нет `Volume`-профиля с Bloom, поэтому «свечение» рации — это пульсирующий `Point Light` (+ эмиссия на инстансе материала). Эффект читается, но без «ореола» bloom.
+* Эмиссия зависит от шейдера GLB (`Shader Graphs/glTF-pbrMetallicRoughness`): меняются свойства `emissiveFactor`/`_EmissionColor` у рантайм-инстанса; если конкретная модель не реагирует — визуальную индикацию даёт свет.
+* Текст подсказки радио компактный (`E — Вкл/Выкл · R/колесо — волна 1/3`) из-за `InteractionHint` 560×40 со шрифтом 35 и `NoWrap`; длинный вариант из ТЗ в этот rect не влезает.
+* Отдельный `BunkerAudioMixer.mixer` не создавался: мастер-громкость применяется только параметром `MasterVolume` в `MainMixer`, а `AudioListener.volume` принудительно = 1 — отдельный микшер не реагировал бы на общий ползунок. Группа `RadioMusic` добавлена в существующий `MainMixer` (бэкап правки: `Temp/MainMixer.backup.mixer`).
+* Если в `tracks` ещё нет клипов, «станция» одна — процедурный шум; переключение волны при этом меняет только щелчок (список пуст).
+
+## 15. Ветка `bunker/story`: игровое время, HUD часов и перемотка во сне (25.11.2026)
+
+Задача: системное время в `Bunker(main)` (старт `06:00`, `1 реальная секунда = 1 игровая минута`), часы в HUD и перемотка времени на чёрном экране во время сна на `Prop_MilitaryBed` — ровно до `06:00` следующего дня.
+
+### 15.1 Что сделано
+
+| Область | Результат |
+|---|---|
+| `BunkerTimeManager` | Новый скрипт на объекте `BunkerStory` рядом с `BunkerStoryProgress`: старт `06:00`, тик `Time.deltaTime × minutesPerRealSecond`, `IsSleeping` отключает автотик на время сна. Монотонные `absoluteMinutes` + индекс утра дают ровно один `AdvanceDay()` на переход через `06:00` (в том числе если игрок не спал, а дождался утра) |
+| API | Свойства `CurrentHour`, `CurrentMinute`, `TotalMinutesFromMidnight`, `FormattedTime`, `IsSleeping`; методы `SetTime`, `AddMinutes` (переход `23:59 → 00:00`), `GetMinutesUntilMorning` (`06:30 → 1410`, `02:15 → 225`, ровно `06:00 → 1440`), `SetSleeping`; события `OnMinuteChanged(hour, minute)`, `OnHourChanged(hour)` |
+| HUD | `InteractionCanvas/StoryClockHUD` (скрипт `BunkerClockHUD`): плашка 360×72 в левом верхнем углу (`32, −28`), акцент `#DB143D` 4 px, разделитель `(1,1,1,0.16)`, белый TMP 22 с `Outline`; текст `ДЕНЬ N  \|  HH:mm`; все графики `raycastTarget = false`; первый сиблинг канваса — `ComputerOS`/`PausePanel` перекрывают часы |
+| `ScreenFader` | `SetMessage(string)` — обновление текста на затемнённом экране без перезапуска корутины; `FadeOut(message, holdOverride)` — собственная пауза после полного затемнения (кровать передаёт `0.25 с`), старые вызовы `FadeOut(message)` работают как раньше |
+| Сон | `BunkerBedInteractable`: `E — Спать` → `SetSleeping(true)` + блокировка `PlayerController`/`PlayerInteractionDetector` → `FadeOut` → прокрутка `sleepTimelapseDuration = 3 с` на `Time.unscaledDeltaTime` с smoothstep (`t²(3−2t)`) → ровно `06:00`, `AdvanceDay()`, подпись `День N — 06:00` (`0.4 с`) → `FadeIn`, управление возвращается, субтитр «День N.» |
+| Сборка UI | Editor-билдер `Assets/Scripts/Editor/BunkerClockHudBuilder.cs`, меню `Tools ▸ DroneSimulator ▸ UI ▸ Build Bunker Clock HUD (Bunker)`: идемпотентно собирает виджет и привязывает `BunkerTimeManager` к `BunkerStory` и кровати |
+
+### 15.2 Параметры в Inspector
+
+| Компонент | Поле | Значение |
+|---|---|---|
+| `BunkerStory/BunkerTimeManager` | `startHour` / `startMinute` | `6` / `0` |
+| | `minutesPerRealSecond` | `1` |
+| | `morningHour` / `advanceDayAtMorning` | `6` / `true` |
+| `Prop_MilitaryBed/BunkerBedInteractable` | `sleepTimelapseDuration` | `3` |
+| | `blackPauseSeconds` / `morningHoldSeconds` | `0.25` / `0.4` |
+| | `sleepMessageFormat` / `morningMessageFormat` | `Сон...\n{0}` / `День {0} — 06:00` |
+| `InteractionCanvas/StoryClockHUD/BunkerClockHUD` | `dayTimeFormat` | `ДЕНЬ {0}  \|  {1}` |
+| `StoryFade/ScreenFader` | `fadeSpeed` / `holdSeconds` | `1.5` / `1.2` (для сна используется `holdOverride`) |
+
+### 15.3 Проверка (Play Mode, `Bunker(main)`, 25.11.2026)
+
+| Сценарий | Результат |
+|---|---|
+| Старт сцены | `time = 06:00`, `CurrentDay = 1`, HUD `ДЕНЬ 1  \|  06:00` |
+| `GetMinutesUntilMorning(6)` | `06:00 → 1440`, `06:30 → 1410`, `02:15 → 225` |
+| Полночь | `23:59 + 1 мин → 00:00` |
+| Естественное утро | `05:59 + 1 мин → 06:00`, `CurrentDay 1 → 2`, HUD `ДЕНЬ 2  \|  06:00` (смена дня ровно одна) |
+| Сон с `06:30` | после `Interact`: `IsSleeping = true`, `PlayerController.enabled = false`; через ~6 с: `06:00`, `CurrentDay = 2`, `IsSleeping = false`, `PlayerController.enabled = true`, HUD `ДЕНЬ 2  \|  06:00`, последний текст фейдера `День 2 — 06:00`, `CanvasGroup.alpha = 0` |
+| Консоль Unity | **0 ошибок** (после компиляции и после Play-прогона) |
+
+### 15.4 Известные нюансы
+
+* Время живёт только в сессии: `persistProgress = false` у `BunkerStoryProgress` и `ResetToStartTime()` в `Awake()` у `BunkerTimeManager` дают `День 1, 06:00` при каждом входе в бункер, в `PlayerPrefs` ничего не пишется.
+* Перемотка сна ставит время через `SetTime`, а не `AddMinutes`: поэтому автопереход через `06:00` внутри `BunkerTimeManager` подавлен (`IsSleeping`), а `AdvanceDay()` вызывает кровать — ровно один раз за сон.
+* Пока открыт `ComputerOS`, пауза или настройки (`BunkerModalStack`, `timeScale = 0`), время стоит: обычный тик идёт по `Time.deltaTime`, а перемотка сна — по `Time.unscaledDeltaTime`.
+* `Assets/Scripts/UI/ScreenFader.cs` до правки содержал повреждённые кириллические `[Header]` (U+FFFD); файл перезаписан в UTF-8 без смены пути, GUID и ссылка `StoryFade` из сцены сохранены.
+
+---
+
+## 16. Ветка `bunker/story`: исправление субтитров и рука от первого лица (25.11.2026)
+
+Задача: субтитры должны реально отображаться при старте и при взятии рации, обновились реплики героя/командира, а взятие `Prop_WalkieTalkie` сопровождается процедурной анимацией правой руки от первого лица.
+
+### 16.1 Причина пропажи субтитров
+
+`InteractionCanvas/StorySubtitles` имел `anchorMin/Max = (0.5, 0)`, `pivot = (0.5, 0)` и `anchoredPosition.y = −365`. При таком пивоте это означает «нижняя кромка на 365 px ниже нижнего края канваса»: плашка целиком уходила за экран (верх на −233 px). Очередь реплик, `CanvasGroup`, привязки `speakerText`/`lineText` и корутина показа работали — `alpha` доходил до 1, поэтому прежняя проверка (§14.3) считала баг отсутствующим: контролировалось только значение `alpha`, а не положение rect.
+
+### 16.2 Что изменено
+
+| Область | Результат |
+|---|---|
+| Раскладка | `anchoredPosition (0, 64)` при `pivot (0.5, 0)` и `sizeDelta (1120, 132)`: плашка занимает 64…196 px от низа, стоит над `SittingHint` (12…48 px) и не перекрывает центр |
+| Страховка | `BunkerStorySubtitles.EnsureOnScreenLayout()` в `Start()`: если bounds плашки вышли за канвас, она возвращается к `defaultBottomOffset = 64` (запись в консоль) |
+| Реплики | `firstRunLine` = `Персонаж / «Я в бункере, что мне делать?» / 4 с`; `briefingLine` = `Командир / «Ну что, Слава, готов к службе? Пройди сначала инструктаж.» / 5 с` — и дефолты в коде, и сериализованные значения в сцене |
+| Рука | `Main Camera/FirstPersonRightArm`: `Cuff`, `Forearm`, `Palm`, `Finger_Index/Middle/Ring`, `Thumb`, `FillLight` (Point 0.6 / 0.9 м, без теней). Слой `Default`, материал `Assets/Materials/BunkerHand_Tactical.mat` (URP/Lit), меши без теней и без коллайдеров |
+| Анкер | `WalkieTalkieHandAnchor` перенесён внутрь ладони (`localPos 0.015, 0.030, 0.395`); рация крепится с `handLocalEuler (270, 180, 0)`, `handScaleMultiplier 0.7` и выравниванием центра `Renderer.bounds` по точке хвата |
+| Анимация | 4 фазы в `BunkerWalkieTalkieEvent`: подъём/потягивание (`reachDuration 0.3 с`) → захват и телепорт рации (звонок и мигание off) → поза удержания (`holdBlendDuration 0.22 с`) под реплику командира → опускание (`lowerDuration 0.3 с`) и возврат модели на стену. Всё на unscaled-времени |
+| Сборка | Editor-билдер `Assets/Scripts/Editor/BunkerFirstPersonArmBuilder.cs`, меню `Tools ▸ DroneSimulator ▸ Bunker ▸ Build First Person Right Arm`: идемпотентно собирает руку и материал, переносит анкер, привязывает позы/реплики и правит плашку субтитров, затем сохраняет сцену |
+
+> **Примечание (25.11.2026, позже).** Строки «Рука», «Анкер», «Анимация» и часть «Сборки» описывают **примитивную** руку; она удалена — viewmodel заменён Mixamo-моделью, поля `BunkerWalkieTalkieEvent` переписаны под `Animator`, материал `BunkerHand_Tactical.mat` больше не используется. Актуальное состояние — §17. Плашка субтитров, тексты реплик и логика звонка/брифинга не менялись.
+
+### 16.3 Параметры в Inspector
+
+| Компонент | Поле | Значение |
+|---|---|---|
+| `Prop_WalkieTalkie/BunkerWalkieTalkieEvent` | `armRoot` | `Main Camera/FirstPersonRightArm` |
+| | `handAnchor` | `FirstPersonRightArm/WalkieTalkieHandAnchor` |
+| | `armRestPosition` / `armRestEuler` | `(0.30, −0.55, 0.06)` / `(−60, 0, 0)` |
+| | `armReachPosition` / `armReachEuler` | `(0.10, −0.18, 0.05)` / `(−10, −8, 0)` |
+| | `armHoldPosition` / `armHoldEuler` | `(0.24, −0.19, 0.02)` / `(−14, −16, 6)` |
+| | `reachDuration` / `holdBlendDuration` / `lowerDuration` | `0.3` / `0.22` / `0.3` |
+| | `handScaleMultiplier` / `handLocalEuler` | `0.7` / `(270, 180, 0)` |
+| | `alignBoundsToGrip` / `gripLocalOffset` | `true` / `(0, 0, 0)` |
+| `InteractionCanvas/StorySubtitles` | RectTransform | `pivot (0.5, 0)`, `anchoredPosition (0, 64)`, `size (1120, 132)` |
+| | `BunkerStorySubtitles.defaultBottomOffset` | `64` |
+
+### 16.4 Проверка (Play Mode, `Bunker(main)`, 25.11.2026)
+
+| Сценарий | Результат |
+|---|---|
+| Старт | `StorySubtitles.activeInHierarchy = true`, `alpha = 1.00`, спикер «Персонаж», текст «Я в бункере, что мне делать?», плашка 64…196 px от низа, рука выключена |
+| Взятие рации | `armActive = true`, `armPos (0.24, −0.19, 0.02)`, `Prop_WalkieTalkie.parent = WalkieTalkieHandAnchor`, `scale 0.0185`; bounds рации во вьюпорте `x 0.59…0.72`, `y 0.14…0.59`; кисть `(0.68, 0.28)` — над плашкой; субтитр командира `alpha = 1.00` |
+| Завершение | через 6.1 с: рука выключена, рация в `BunkerStoryProps` с `localPos (2.80, −0.49, 1.10)` и `scale 0.0264`, `BriefingDone = true`, субтитры `alpha = 0` |
+| Консоль Unity | **0 ошибок и 0 предупреждений** (после компиляции и после Play-прогона) |
+
+### 16.5 Известные нюансы
+
+* Рука рендерится основной камерой (отдельная viewmodel-камера не вводилась): вплотную к стене возможен визуальный клиппинг геометрии. Поза подобрана близко к камере (~0.35 м) и рассчитана численно: кисть `(0.68, 0.28)`, низ рации `y ≈ 0.14` — ниже верха плашки, поэтому нижние ~45 px рации могут попадать за полупрозрачную подложку субтитров.
+* Лайтпроб в сцене нет, ambient слишком тусклый для динамической геометрии — поэтому у руки свой `FillLight` (Point, 0.6, 0.9 м, без теней). Он слегка подсвечивает и ближайшую стену.
+* Поза в руке и кадрирование настраиваются без кода: `armHoldPosition/Euler`, `armReachPosition/Euler`, `handScaleMultiplier`, `gripLocalOffset`; повторный запуск билдера перезапишет позы значениями из его констант.
+* Прогресс по-прежнему не сохраняется (`persistProgress = false`): каждый вход в бункер — реплика героя, звонок и брифинг заново.
 
 
+
+
+
+
+
+
+---
+
+## 17. Mixamo-рука вместо примитивов (25.11.2026)
+
+Задача: убрать временную руку из капсул, показать в первом лице настоящую руку персонажа, обрезать Mixamo-анимации под сюжет рации и привязать `Prop_WalkieTalkie` к кости правой кисти.
+
+> **Заменено 26.11.2026 (см. §18):** отдельная рука на камере удалена, рацию держит родная правая рука `Player/Visual/SWAT` через `AvatarMask` `RightArmOnly.mask` и слой `WalkieArmLayer` в `PlayerAnimator.controller`.
+
+### 17.1 Что нашлось в `Assets/Models/Player/`
+
+| Файл | Содержимое | Импорт до правки |
+|---|---|---|
+| `Swat.fbx` (5.6 МБ) | **Меш + скин + аватар**: `Soldier_body` (7 518 верт., 1 сабмеш, 51 `bindpose`), `Soldier_head` (5 068 верт.), `SwatAvatar` (humanoid, valid), скелет `mixamorig:*` (73 трансформа), материалы `Materials/Soldier_body1.mat` / `Soldier_head6.mat` | `Humanoid`, `CreateFromThisModel`, материалы уже `Universal Render Pipeline/Lit` с `_BaseMap`/`_BumpMap` (переизвлекать не пришлось — «розового» нет) |
+| `Animations/Button Pushing.fbx` (388 КБ) | **Только скелет** (70 трансформов, 0 SMR), клип `mixamo.com` — 1.20 с / 30 fps / 36 кадров | `Generic`, `NoAvatar` |
+| `Animations/Texting.fbx` (1.7 МБ) | **Только скелет**, клип `mixamo.com` — 18.53 с / 30 fps / 556 кадров | `Generic`, `NoAvatar` |
+
+Замеры траектории `mixamorig:RightHand` (сэмплирование клипа на скелете FBX, координаты от корня модели): в `Button Pushing` кисть висит у бедра (`y 0.93, z 0.02`) и поднимается вперёд до **кадра 34 — максимум выноса `z = 0.268` (`y = 1.160`)**; f33 `0.267`, f35…36 уже откат. В `Texting` рука поднимается до f28 и с **f29 застывает в позе удержания перед собой `(0.098, 1.168, 0.204)`**; дальше до f520 идёт только «печатание» пальцами (скорость кисти 0.01–0.11 м/с).
+
+### 17.2 Что сделано
+
+| Область | Реализация |
+|---|---|
+| Клипы | `Button Pushing.fbx` → **`WalkieReach`**, кадры **0…34** (1.133 с), `loopTime = false`; `Texting.fbx` → **`WalkieHold`**, кадры **29…30** (0.033 с), `loopTime = true` — двухкадровый луп держит позу без дёрганья пальцев. Оба FBX переведены в `Humanoid` + `avatarSetup = CopyFromOther` с `sourceAvatar = SwatAvatar`, обрезка — через `clipAnimations` (`ModelImporter`) |
+| Меш руки | `Assets/Models/Player/PlayerRightArm.asset` — из `Soldier_body` оставлены только треугольники правой руки (сумма весов по `RightArm`, `RightForeArm`, `RightHand`, `RightHand*` ≥ 0.5). Плечевой сустав (`RightShoulder`, вес ≥ 0.10) и верхняя треть бицепса (`RightArm` при `t < 0.34` вдоль кости плечо → локоть; головки костей берутся из `bindposes`) вырезаны, треугольники продублированы с обратной намоткой (двусторонний меш). Вершины, веса и `bindposes` не менялись → **1 636 «лицевых» треугольников (3 272 в ассете)**, работает на штатном скелете. Голова, торс, левая рука и ноги не рендерятся вообще (не «прячутся» — их нет в меше) |
+| Контроллер | `Assets/Animations/Player/PlayerArmViewmodel.controller`: `Idle` (без клипа), `WalkieReach`, `WalkieHold`; переключение кодом, переходы не нужны |
+| Сцена | `Main Camera/FirstPersonPlayerArm` — инстанс `Swat.fbx`: удалён объект с `Soldier_head`, `Soldier_body` получил `PlayerRightArm.asset` и `Soldier_body1.mat`, тени off, слой `Default`, `Animator` (`SwatAvatar`, `applyRootMotion = false`, `AlwaysAnimate`), корень выключен; `localPos (0.14, −1.30, 0.24)`, `localEuler (−2, 8, 0)`. Старый `FirstPersonRightArm` (капсулы/кубы/пальцы) удалён |
+| Анкер | `WalkieTalkieHandAnchor` — дочерний объект кости `mixamorig:RightHand`, `localPos (0.004, 0.085, 0.038)` — карман ладони между её поверхностью (`z ≈ 0.023`) и согнутыми пальцами (`z ≈ 0.045`), `rotation/scale` = identity. Посадка корпуса в ладонь — `gripLocalOffset (−0.026599, 0.009152, 0.046776)` (середина корпуса, а не центр полного AABB) |
+| Скрипт | `BunkerWalkieTalkieEvent` работает через `Animator`: `Play(WalkieReach, 0, 0)` + `Update(0)` (рендерер гаснет на кадр, чтобы не мелькнула T-поза) → в конце клипа `AttachToHand()` → `CrossFadeInFixedTime(WalkieHold, 0.15f)` → реплика командира → ручная прокрутка клипа назад → `ReturnToWall()` + `SetArmVisible(false)`. В `LateUpdate`, пока рация в руке, каждый кадр: `AlignUprightToCamera()` → `AlignBoundsToGrip()` (пронация предплечья выключена, `forearmRollAngle = 0`) |
+| Билдеры | `PlayerArmAssetBuilder` (меню `Tools ▸ DroneSimulator ▸ Bunker ▸ Build Player Arm Assets`): импорт клипов, меш, контроллер. `BunkerFirstPersonArmBuilder` (меню `… ▸ Build First Person Right Arm`): рука в сцене, анкер, `FillLight`, привязка полей, плашка субтитров, сохранение сцены. Оба идемпотентны, GUID ассетов сохраняются |
+
+
+### 17.3 Параметры в Inspector (`Prop_WalkieTalkie/BunkerWalkieTalkieEvent`)
+
+| Поле | Значение | Зачем |
+|---|---|---|
+| `armRoot` / `armAnimator` / `armRenderer` | `Main Camera/FirstPersonPlayerArm` / его `Animator` / `Soldier_body` | Корень viewmodel, клипы и гейт первого кадра |
+| `reachStateName` / `holdStateName` | `WalkieReach` / `WalkieHold` | Имена состояний контроллера |
+| `reachSpeed` | `1.2` | Скорость потягивания (клип 1.133 с → ~0.94 с) |
+| `holdBlendDuration` | `0.15` | Плавность перехода в позу удержания |
+| `lowerSpeed` | `1.0` | Скорость обратной прокрутки при опускании |
+| `handAnchor` | `…/mixamorig:RightHand/WalkieTalkieHandAnchor` | Точка хвата рации |
+| `handScaleMultiplier` | `0.66` (0.0174 от стеновых 0.0264) | Размер рации в руке — корпус 5.1 юнита (≈8.9 см) помещается в ладонь и не выпирает за согнутые пальцы |
+| `handLocalEuler` | `(0, 0, 0)` | Доворот рации поверх выравнивания |
+| `alignBoundsToGrip` / `gripLocalOffset` | `true` / `(−0.026599, 0.009152, 0.046776)` | Центр `Renderer.bounds` → точка хвата в ладони; смещение поднимает рацию на 5.78 см, чтобы в ладони оказалась середина корпуса, а не основание антенны |
+| `alignUprightToCamera` | `true` | Антенна вверх, лицевая панель к игроку; пересчитывается в `LateUpdate` каждый кадр |
+| `forearmBone` / `forearmRollAngle` | `mixamorig:RightForeArm` / `0` | Пронация выключена: кисть в `WalkieHold` смотрит ладонью внутрь/вверх, рация ложится в ладонь. Срез рукава убран обрезкой меша (плечо + верх бицепса), а не закруткой; при ненулевом угле механизм `ApplyForearmRoll` работает как раньше |
+| `hideArmWhenIdle` | `true` | В покое объект руки выключен (`SetActive(false)`) |
+| `cameraTransform` | `None` → берётся `Camera.main` в `Awake()` | Ось для доворота рации |
+
+### 17.4 Проверка (Play Mode, `Bunker(main)`, 25.11.2026)
+
+| Сценарий | Результат |
+|---|---|
+| Старт | Рука выключена (`FirstPersonPlayerArm.activeSelf = false`), рация звонит; в консоли `[BunkerStory] Стартовая реплика показана: IntroSeen = true` — стартовые субтитры проиграны |
+| `E` (Interact) | Рука включена, Animator в `WalkieReach`; через 0.94 с состояние `WalkieHold` (`normalizedTime` зациклен), `Prop_WalkieTalkie.parent = WalkieTalkieHandAnchor`, `scale 0.0174`, коллайдер off, звонок и мигание off |
+| Кадр в позе удержания | Ладонь `(0.698, 0.363)` на `z = 0.419 м`, запястье `(0.789, 0.254)`, локоть `(1.708, −0.423)` вне кадра; срез рукава (`13` вершин) — `0` видимых вершин (`BakeMesh` + `WorldToViewportPoint`); рация: полный AABB во вьюпорте `x 0.663…0.741`, `y 0.274…0.624`, `dot(антенна, up) = 1.0000`, панель `−Y` → `dot(к камере) = 0.8583`, середина корпуса в ладони (`0.00033 м`), ближняя грань корпуса на `−0.00026 м` от поверхности ладони, центр полного AABB на `0.0578 м` выше; `FillLight` — `0.3 / 1.0 м` в `0.429 м` от кисти; субтитр командира `alpha = 1.00` с текстом «Ну что, Слава, готов к службе? Пройди сначала инструктаж.» |
+| Завершение | `BriefingDone = true`, `IsInHand = false`, рука выключена (кисть уходит за нижний край кадра), рация в `BunkerStoryProps` с `localPos (2.804, −0.492, 1.097)` и `scale 0.0264`, коллайдер включён, субтитры `alpha = 0`; `IntroSeen = true`, `Day = 1` (`persistProgress = false` сохранён) |
+| Консоль Unity | **0 ошибок** (после компиляции и после Play-прогона; единственное сообщение — штатное предупреждение URP о размере shadow atlas, оно не связано с рукой: `FillLight` без теней) |
+
+### 17.5 Известные нюансы
+
+* Обратное проигрывание сделано вручную (`Play(state, 0, t)` каждый кадр): у незацикленного клипа отрицательная `Animator.speed` упирается в конец состояния (`state.speed` становится 0), и рука остаётся в позе удержания.
+* `Animator` идёт по `Time.timeScale`, а не по unscaled-времени (в отличие от прежней процедурной руки). Последовательность запускается только при `timeScale = 1`: `CanInteract` возвращает `false` при `BunkerModalStack.AnyOpen`.
+* Срез рукава убран геометрической обрезкой: в меш не попадают плечевой сустав (`RightShoulder`, вес ≥ 0.10) и верхняя треть бицепса (`RightArm`, `t < 0.34` вдоль кости плечо → локоть). Открытая граница теперь — кольцо посреди бицепса (`13` вершин), оно целиком уходит под нижнюю границу кадра (`0` видимых). Дополнительно меш двусторонний (`1 636 × 2 = 3 272` треугольника), поэтому продольный шов рукава (`134` реально открытых ребра, ещё `136` — UV-швы с совпадающими вершинами) не просвечивает ни в одной позе.
+* Ладонь в позе удержания — `x = 0.698`, `y = 0.363` (в коридоре `0.60…0.78` / `0.25…0.48`) на глубине `0.419 м`; запястье `(0.789, 0.254)`, локоть `(1.708, −0.423)` — рука идёт диагонально из правого нижнего угла, среза плеча в кадре нет. Кадр правится константами `ModelLocalPosition` / `ModelLocalEuler` в `BunkerFirstPersonArmBuilder`.
+* Рация в позе удержания — `y 0.274…0.624`: корпус сидит в ладони (`0.00033 м` от точки хвата, ближняя грань на `−0.00026 м` от поверхности ладони), антенна доходит до `0.624`, нижняя кромка `0.274` остаётся над плашкой субтитров (`y 0.06…0.18`).
+* `FillLight` теперь на корне руки (`localPos −0.14, 1.46, 0.02`, `0.3 / 1.0 м`), в `0.429 м` от кисти; в кости кисти он стоял в 8 см и выжигал перчатку в белый. Свет статичен в пространстве камеры и не следует за костью — в позе удержания это ровное заполнение.
+* `ApplyForearmRoll` по умолчанию выключен (`forearmRollAngle = 0`) — при нулевом угле метод выходит сразу, и кисть сохраняет ориентацию из клипа. Если угол задать ненулевым, пронация применяется в `LateUpdate` поверх позы Animator, а при `timeScale = 0` базой берётся сохранённый `forearmBaseRotation`.
+* `Assets/Materials/BunkerHand_Tactical.mat` остался на диске, но ссылок из сцены больше не имеет.
+
+---
+
+## 18. Рация в родной руке `SWAT`: AvatarMask + слой аниматора (26.11.2026)
+
+Задача: убрать отдельную камерную руку (`Main Camera/FirstPersonPlayerArm`, меш `PlayerRightArm.asset`) и перевести взятие/удержание `Prop_WalkieTalkie` на настоящую правую руку основного персонажа в `Bunker(main)` через `AvatarMask` и отдельный слой `PlayerAnimator`.
+
+### 18.1 Что сделано
+
+| Область | Реализация |
+|---|---|
+| Маска | `Assets/Animations/Player/RightArmOnly.mask` — humanoid-маска (`transformCount = 0`), включены только `RightArm` + `RightFingers`; ноги, туловище, голова и левая рука остаются под `Base Layer` |
+| Слой | `PlayerAnimator.controller`, слой **`WalkieArmLayer`** (индекс 1): `Override`, `defaultWeight = 0`, `IK Pass` off, `m_Mask` = `RightArmOnly`; состояния `Empty` (без клипа, `writeDefaultValues = false`, дефолтное), `WalkieReach`, `WalkieHold`; параметр `WalkieSpeed` (Float, 1) подключён как `speedParameter` у обоих клиповых состояний, чтобы скорость не зависела от глобального `Animator.speed` |
+| Клипы | `WalkieReach` (Button Pushing, кадры 0…34, 1.133 с, без лупа) и `WalkieHold` (Texting, кадры 29…30, 0.033 с, `loopTime = true`) — оба `Humanoid` + `CopyFromOther(SwatAvatar)`, поэтому играют на скелете персонажа как есть |
+| Сцена | `Player/Visual/SWAT` — Animator персонажа (`SwatAvatar`, `PlayerAnimator`); внутри родной кости `mixamorig:RightHand` создан `WalkieTalkieHandAnchor` (`localPos 0.004, 0.085, 0.038`) |
+| Скрипт | `BunkerWalkieTalkieEvent` управляет слоем: вес `0 → 1` за `layerWeightInDuration = 0.15 с` вместе с `WalkieReach`; `CrossFadeInFixedTime(WalkieHold, 0.15)` после захвата; обратная ручная прокрутка клипа при опускании; вес `1 → 0` за `layerWeightOutDuration = 0.25 с` |
+| Коррекция позы | `LateUpdate` доворачивает `mixamorig:RightShoulder (40, 0, 20)`, `mixamorig:RightArm (−50, −40, 45)`, `mixamorig:RightForeArm (−30, −40, 0)`; угол масштабируется весом слоя, есть защита от накопления (база берётся, если Animator в кадре кость не писал) |
+| Ориентация и посадка рации | «Антенна вверх, панель к игроку» считается один раз при захвате и уточняется после `CrossFade`; дальше `localRotation` фиксируется и рация жёстко следует за кистью. Масштаб: `0.0264 × 0.66 / 1.2 = 0.0145` локально → `0.017424` в мире |
+| `FillLight` | Перенесён с удаляемой руки на `Main Camera`: `localPos (0, 0.16, 0.26)`, Point 0.3 / 1.0 м, без теней |
+| Удалено | `Main Camera/FirstPersonPlayerArm` (вместе с копией скелета и `Soldier_body`), `Assets/Models/Player/PlayerRightArm.asset`, `Animations/Player/PlayerArmViewmodel.controller`; билдеры `PlayerArmAssetBuilder` и `BunkerFirstPersonArmBuilder` заменены на `PlayerWalkieAssetBuilder` и `BunkerWalkieHandBuilder` |
+| Фикс | `SetLayerWeight` / `PlayState` / `SetAnimatedSpeed` проверяют `characterAnimator == null`: при остановке Play Mode Animator уже уничтожен, и обращение к нему давало `MissingReferenceException` из `OnDisable` |
+
+### 18.2 Параметры в Inspector (`Prop_WalkieTalkie/BunkerWalkieTalkieEvent`)
+
+| Поле | Значение |
+|---|---|
+| `characterAnimator` | `Player/Visual/SWAT` (Animator персонажа) |
+| `layerName` | `WalkieArmLayer` |
+| `emptyStateName` / `reachStateName` / `holdStateName` | `Empty` / `WalkieReach` / `WalkieHold` |
+| `speedParameterName` | `WalkieSpeed` |
+| `reachSpeed` / `holdBlendDuration` / `holdDuration` | `0.85` / `0.15` / `5` (5 — ровно столько рука держит рацию в кадре) |
+| `lowerSpeed` | `0.85` |
+| `layerWeightInDuration` / `layerWeightOutDuration` | `0.2` / `0.25` |
+| `handAnchor` | `Player/Visual/SWAT/…/mixamorig:RightHand/WalkieTalkieHandAnchor` |
+| `handScaleMultiplier` / `gripLocalOffset` | `0.66` / `(−0.026599, 0.009152, 0.046776)` |
+| `alignUprightToCamera` / `alignBoundsToGrip` | `1` / `1` (применяются одноразово при захвате) |
+| `shoulderLocalEulerOffset` / `shoulderBone` | `(0, 0, 0)` / `mixamorig:RightShoulder` — ключицу не трогаем |
+| `upperArmLocalEulerOffset` / `upperArmBone` | `(0, 0, 20)` / `mixamorig:RightArm` — единственная лёгкая правка |
+| `foreArmLocalEulerOffset` / `foreArmBone` | `(0, 0, 0)` / `mixamorig:RightForeArm` |
+| `handLocalEulerOffset` / `handBone` | `(0, 0, 0)` / `mixamorig:RightHand` — новый 4-й слот доворота |
+
+### 18.3 Проверка (Play Mode, `Bunker(main)`, 26.11.2026)
+
+| Сценарий | Результат |
+|---|---|
+| Покой | `weight = 0.000`, состояние `Empty`, рация на стене, кисть вне кадра |
+| `E` (Interact) | вес `0 → 1` за 0.15 с, `WalkieReach`, кисть входит в кадр (`0.87 / −0.11` → `0.81 / 0.43`) |
+| `WalkieHold` | анкер кисти `x = 0.682`, `y = 0.357`, `z = 0.417 м`; разброс за время реплики `x 0.669…0.686`, `y 0.287…0.386` (коридор `0.55…0.82` / `0.15…0.55`); `parent = WalkieTalkieHandAnchor`, мировой масштаб `0.01742`, коллайдер off |
+| Завершение | `weight = 0.000`, `Empty`, рация в `BunkerStoryProps` (`localPos 2.804, −0.4919, 1.097`, `scale 0.0264`, коллайдер on), `BriefingDone = true` |
+| Консоль Unity | **0 ошибок и 0 предупреждений** (после компиляции, после Play-прогона и после выхода из Play Mode) |
+
+### 18.4 Известные нюансы
+
+* Humanoid-маска бинарная: «мягкое» плечо делается offset-углами в `LateUpdate` (масштаб по весу слоя), а не весом маски.
+* Коррекция из этого раздела **устарела**: см. §19 — «перекрученные» углы (`40 / 20`, `−50 / −40 / 45`, `−30 / −40`) убраны, остался один лёгкий подъём `mixamorig:RightArm (0, 0, 20)`.
+* Рация в руке жёстко следует за кистью (`localRotation` не переписывается каждый кадр), поэтому при опускании руки она не «выкручивается» из ладони; ориентация «панелью к игроку» гарантирована в момент захвата, а не при каждом повороте головы.
+* `FillLight` больше не привязан к кости и стоит в пространстве камеры — ровное заполнение кисти и рации.
+* В редакторе Play Mode почти не тикает, если окно Unity не в фокусе (`Run In Background` выключен): для численных прогонов через MCP на время сессии выставлялся `Application.runInBackground = true` (в проект не вносилось).
+
+---
+
+## 19. Рация: чистый сток Mixamo, 5 с удержания и возврат на панель (26.11.2026)
+
+Задача: убрать «перекрученные» углы костей при взятии/удержании/возврате `Prop_WalkieTalkie` в `Bunker(main)`, сделать удержание рации в кадре ровно 5 секунд и вернуть рацию на панель до опускания руки.
+
+### 19.1 Что сделано
+
+| Область | Решение |
+|---|---|
+| Сброс углов | `shoulderLocalEulerOffset (0, 0, 0)` — ключицу не трогаем (ломала куртку), `foreArmLocalEulerOffset (0, 0, 0)`, `handLocalEulerOffset (0, 0, 0)`; остался **один** лёгкий подъём `upperArmLocalEulerOffset (0, 0, 20)` |
+| Новое поле | `handBone` (`mixamorig:RightHand`) + `handLocalEulerOffset` — 4-й слот `LateUpdate`-доворота (`poseStates[4]`), резолвится в `ResolveCharacterArm()` |
+| Тайминги | `reachSpeed 0.85`, `lowerSpeed 0.85`, `layerWeightInDuration 0.2`, `layerWeightOutDuration 0.25`, `holdBlendDuration 0.15` |
+| Удержание | Новое поле `holdDuration = 5` с: `HoldBriefingPose()` держит руку в позе `WalkieHold` не меньше 5 с, реплика командира идёт параллельно |
+| Захват | `RaiseArm()` ждёт фактический конец клипа (`GetReachNormalizedTime() >= 0.98`), а не расчётное время: раньше захват срабатывал на `nt = 0.753` |
+| Возврат | `ReturnWalkieRoutine()` = `PlayReachToWall()` (`WalkieReach` вперёд `0 → 1`, рация в руке) → **`ReturnToWall()` на `t = 1`** → `PlayLowerAndFade()` (`WalkieReach` назад `1 → 0` + вес слоя `1 → 0` в хвосте, финал `Empty`). Раньше рация уезжала вниз вместе с рукой |
+| Билдер | `BunkerWalkieHandBuilder` пишет те же значения (константы `UpperArmLocalEulerOffset`, `HoldDuration`, `ReachSpeed` и т.д.), добавил `handBone`/`handLocalEulerOffset`; `FindFirstObjectByType` → `FindAnyObjectByType` (снято предупреждение CS0618) |
+| Сцена | `Bunker(main).unity` сохранена билдером: `reachSpeed 0.85`, `lowerSpeed 0.85`, `layerWeightInDuration 0.2`, `layerWeightOutDuration 0.25`, `holdDuration 5`, `upperArmLocalEulerOffset {0, 0, 20}`, остальные офсеты `{0, 0, 0}`, `handBone: 221989738` |
+
+### 19.2 Выбор единственной правки (численный зонд)
+
+Play Mode, поза `WalkieHold`, время заморожено (`Time.timeScale = 0`), `Camera.WorldToViewportPoint(WalkieTalkieHandAnchor)`, pitch 15°:
+
+| Офсет `upperArmLocalEulerOffset` | `vp.y` | `vp.x` | Вывод |
+|---|---|---|---|
+| `(0, 0, 0)` | −0.286 | 0.563 | кисть под кадром |
+| `(20, 0, 0)` | −0.335 | 0.502 | ниже |
+| `(−20, 0, 0)` | −0.213 | 0.617 | чуть выше, вправо |
+| `(0, 20, 0)` | −0.724 | 0.419 | сильно ниже |
+| `(0, −20, 0)` | −0.094 | 0.695 | выше, у правой кромки |
+| **`(0, 0, 20)`** | **−0.023** | **0.490** | подъём + центрирование — выбрано |
+| `(0, 0, −20)` | −0.674 | 0.666 | сильно ниже |
+
+### 19.3 Проверка (Play Mode, 4 кадра напрямую с `Main Camera`)
+
+Игрок стоит в 1.3 м от панели лицом к рации, взгляд вниз 20°; кадры сняты через `RenderTexture` → `ReadPixels` → PNG (временные файлы удалены).
+
+| Кадр | Момент | Замер |
+|---|---|---|
+| `01_reach_mid` | середина потягивания | `WalkieReach nt 0.453`, вес `1.000`, рация на панели, анкер `vp (0.658, −0.448)` — кисть ещё ниже кадра |
+| `02_grab_end` | захват | `nt 0.987`, `inHand = true`, анкер `vp (0.514, 0.260, 0.505)` — кисть с рацией в кадре, запястье без залома |
+| `03_hold` | удержание | `WalkieHold`, вес `1.000`, анкер `vp (0.489, 0.035, 0.280)`, `d 0.338 м` — корпус рации и антенна видны у нижней кромки |
+| `04_return_place` | возврат | `WalkieReach nt 0.860`, `inHand = true`, анкер `vp (0.488, 0.185)` — рука с рацией вытянута к панели; `ReturnToWall()` на `nt = 0.996` |
+
+* Удержание в кадре — **5.41 с** (`holdDuration 5.0` + бленд входа 0.15 с + фейды субтитра 0.25 с); рука не опускается раньше, чем закончится реплика.
+* Финал: `state = Empty`, `weight = 0.000`, рация в `BunkerStoryProps` (`localPos 2.804, −0.492, 1.097`), `BriefingDone = true`, коллайдер включён.
+* Консоль Unity — **0 ошибок и 0 предупреждений**: после компиляции (45 записей — только предсуществующие CS0618/CS0414/UAC проекта + 1 лог URP), после Play-прогона (6 записей — только `Log`: сброс прогресса, время 06:00, `IntroSeen`, `BriefingDone`, URP-атлас) и после выхода из Play Mode.
+
+### 19.4 Известные нюансы
+
+* Стоковая поза `WalkieHold` держит кисть на уровне груди, поэтому в кадр она попадает при взгляде вниз (в игре — мышь); 20° подъёма верхней части руки лишь поднимают её к нижней кромке кадра, но не «выносят к лицу».
+* Кадры `01`/`04` показывают руку частично — в этих фазах кисть ещё/уже ниже кадра; это ожидаемо для клипа Mixamo и не является ошибкой позы.
+* Субтитры — `Screen Space - Overlay`, в `RenderTexture`-съёмку с камеры не попадают; 5-секундное удержание подтверждено таймером (`HOLD measured = 5.411 s`), а поза — кадром `03_hold`.
+
+---
+
+## 20. Ветка `bunker/story`: точка-прицел и часы рабочего стола (27.11.2026)
+
+> **Актуальные размеры и вёрстка — §21**: точка `7 px` / тень `11.5 px`, часы перенесены в `TerminalFooter` и выводятся одной строкой. Ниже — состояние на момент первой итерации.
+
+Задача: добавить в `Bunker(main)` центральную точку-прицел, реагирующую на интерактивные объекты, и вывести день/время в правом нижнем углу рабочего стола `ComputerOS` строго из того же источника, что и HUD игрока.
+
+### 20.1 Что сделано
+
+| Область | Решение |
+|---|---|
+| Наведение | В `PlayerInteractionDetector` добавлен `public bool HasInteractable` — `true` только когда рейкаст попал в `IInteractable` с `CanInteract == true`; сбрасывается при промахе, в ветке `BunkerModalStack.AnyOpen` и в `OnDisable` (пауза выключает детектор) |
+| Прицел | Новый `Assets/Scripts/Interaction/CenterReticleController.cs` на `InteractionCanvas/CenterReticle`: своего рейкаста нет, читает `HasInteractable`; масштаб `1 → 1.65` и alpha `Dot` `0.55 → 0.95` сглаживаются по `1 − exp(−lerpSpeed·Time.unscaledDeltaTime)` |
+| Скрытие точки | `!BunkerModalStack.AnyOpen && Cursor.lockState == Locked`; иначе `CanvasGroup.alpha = 0` мгновенно (без затухания) и масштаб сбрасывается в покой; `blocksRaycasts = false` всегда |
+| Визуал точки | Корень 24×24 в центре экрана, `Shadow` 8.6×8.6 `(0, 0, 0, 0.5)` и `Dot` 4.6×4.6 `(1, 1, 1, 0.55)`; спрайт `Assets/Textures/UI/ReticleCircle.png` — процедурный AA-круг 64×64 (Sprite, Bilinear, Uncompressed). Сиблинг **1**: под подсказками, субтитрами и модалками, над `StoryClockHUD` |
+| Часы | Новый `Assets/Scripts/Interaction/ComputerDesktopClock.cs` на `ComputerOS/DesktopClock`: `Refresh()` из `BunkerTimeManager.FormattedTime` + `BunkerStoryProgress.CurrentDay`, подписка на `OnMinuteChanged`/`OnDayPassed`, `Refresh()` в `OnEnable`/`Start` и при каждом показе |
+| Виджет часов | 210×76, `anchor/pivot (1, 0)`, `anchoredPos (−24, 68)` (над футером 0…48); плашка `(0.030, 0.035, 0.040, 0.86)`, акцент `#DB143D` 4 px, разделитель `(1, 1, 1, 0.16)`; TMP `Time` 26 белый и `Day` 12 `alpha 0.62`, `Outline` 1.5/−1.5, `characterSpacing 6`, `raycastTarget = false` |
+| Видимость часов | `LateUpdate`: `computerUI.IsOpen && !missionMenu.IsOpen && !droneShop.IsOpen`; иначе `CanvasGroup.alpha = 0` (объект остаётся активным — подписки и `Update` живут). В магазине рабочий стол скрыт целиком, в миссиях скрыт только виджет |
+| Билдер | `Assets/Scripts/Editor/BunkerHudExtrasBuilder.cs` — идемпотентные пункты `Tools ▸ DroneSimulator ▸ UI`: `Build HUD Extras (Bunker)`, `Build Center Reticle (Bunker)`, `Build Desktop Clock (Bunker)`; ссылки пишутся через `SerializedObject`, сцена сохраняется |
+
+### 20.2 Параметры в Inspector
+
+| Компонент | Поле | Значение |
+|---|---|---|
+| `CenterReticleController` | `idleScale` / `focusScale` | `1` / `1.65` |
+| | `idleColor` / `focusColor` | `(1, 1, 1, 0.55)` / `(1, 0.97, 0.92, 0.95)` |
+| | `idleShadowColor` / `focusShadowColor` | `(0, 0, 0, 0.5)` / `(0, 0, 0, 0.7)` |
+| | `lerpSpeed` | `14` |
+| `ComputerDesktopClock` | `dayFormat` | `ДЕНЬ {0}` |
+| | `fallbackTime` | `--:--` (если `BunkerTimeManager` не найден) |
+
+### 20.3 Проверка (Play Mode, `Bunker(main)`, 27.11.2026)
+
+| Шаг | Замер |
+|---|---|
+| Покой (игрок смотрит в стену) | `HasInteractable = false`, `reticleAlpha = 1`, `scale = 1.000`, `dotAlpha = 0.550` |
+| Наведение на `Chair_Blocker` (игрок на `StandPoint`, взгляд вниз 62°) | `HasInteractable = true`, `scale = 1.650`, `dotAlpha = 0.950` |
+| Открытие `ComputerOS` | `Time.timeScale = 0`, курсор `None`, `reticleAlpha = 0`; `clockAlpha = 1`, `Time = 06:50`, `Day = ДЕНЬ 1` — совпадает с `BunkerTimeManager.FormattedTime` и `StoryClockHUD` (`ДЕНЬ 1  \|  06:50`) |
+| Открытие «Миссий» поверх рабочего стола | `missionOpen = true`, `desktopIsOpen = true`, `clockAlpha = 0`; после `CloseMissionMenu()` — `clockAlpha = 1`, время актуальное |
+| Открытие «Магазина» | `shopOpen = true`, `desktopAlpha = 0`, `clockAlpha = 0`; после `CloseShop()` — `clockAlpha = 1`, `Time = 06:50` |
+| Закрытие `ComputerOS` | `timeScale = 1`, курсор `Locked`, `reticleAlpha = 1` (сразу возвращается в фокус, если взгляд на объекте), `clockAlpha = 0` |
+| Пауза (приватный `OpenPause` по `Esc`) | `modalOpen = true`, `reticleAlpha = 0`, `scale = 1.000`; после `Resume()` точка и фокус возвращаются |
+| Консоль | **0 ошибок** после компиляции (40 записей — только предсуществующие CS0618/CS0414/UAC) и **0 ошибок** после Play-прогона |
+
+### 20.4 Известные нюансы
+
+* Прицел не делает собственный `Physics.Raycast`: единственный источник истины — `PlayerInteractionDetector`, поэтому состояние точки всегда совпадает с подсказкой `[E]`.
+* Часы рабочего стола не опрашивают время в `Update`: строка собирается по событиям `BunkerTimeManager`/`BunkerStoryProgress` и при показе, аллокаций на кадр нет.
+* При открытом ComputerOS `Time.timeScale = 0`, поэтому часы «замирают» вместе с HUD — это ожидаемое поведение синхронизации.
+* Спрайт точки генерируется только при первом запуске билдера; повторный запуск переиспользует `Assets/Textures/UI/ReticleCircle.png` и обновляет объекты без дубликатов.
+
+---
+
+## 21. Ветка `bunker/story`: часы в футере и увеличенный прицел (27.11.2026)
+
+Задача: убрать отдельную плашку часов, перекрывавшую `SONAR/ONLINE` у радара, встроить день/время прямо в правый край `TerminalFooter`, перенести подсказку `Esc / E — выйти` строго в центр панели и увеличить центральную точку-прицел на пару пикселей.
+
+### 21.1 Что сделано
+
+| Область | Решение |
+|---|---|
+| Часы: расположение | `ComputerOS/DesktopClock` перенесён в `ComputerOS/TerminalFooter/DesktopClock`; правый край, `anchor (1, 0)–(1, 1)`, `pivot (1, 0.5)`, `anchoredPos (−24, 0)`, ширина 300 → правый отступ **24 px**, как у `TerminalHeader/Right` (`СИСТЕМА: ОНЛАЙН`) |
+| Часы: стиль | Текст лежит прямо на фоне футера: TMP `Label` 12 pt `LiberationSans SDF`, белый `alpha 0.45`, `characterSpacing 1.5`, `MidlineRight`, `NoWrap`, `raycastTarget = false`. Удалены плашка `Plate`, красный `Accent` `#DB143D`, `Divider`, `Outline` и старые TMP `Time`/`Day` |
+| Часы: формат | Одна строка `lineFormat = «ДЕНЬ {0}  \|  {1}»`; в `ComputerDesktopClock` вместо `timeText`/`dayText`/`dayFormat` остались `label` и `lineFormat`, источник данных и подписки не менялись |
+| Подсказка | Объект `Right` переименован в `Center`: `anchorMin = anchorMax = (0.5, 0.5)`, `pivot (0.5, 0.5)`, `anchoredPos (0, 0)`, `Midline`; текст, шрифт 12 pt и цвет `white α0.45` сохранены. `Left` (`ВЫБЕРИТЕ РАЗДЕЛ`) не менялся |
+| Прицел | `Dot` 4.6 → **7×7 px**, `Shadow` 8.6 → **11.5×11.5 px**; `idleScale 1`, `focusScale 1.65`, цвета, `lerpSpeed 14` и условия скрытия (`BunkerModalStack.AnyOpen`, `Cursor != Locked`) без изменений |
+| Билдер | `BunkerHudExtrasBuilder`: идемпотентный поиск часов в футере → перенос из старого места → создание; `DestroyDuplicates` для `DesktopClock` и `CenterReticle`; удаление `Plate`/`Accent`/`Divider`/`Time`/`Day`; переименование `Right` → `Center` только если это действительно подсказка `Esc …` |
+
+### 21.2 Проверка (Play Mode, `Bunker(main)`, 27.11.2026)
+
+| Шаг | Замер |
+|---|---|
+| Сборка | `clockCount = 1`, `reticleCount = 1`; дети футера — `[Left Center DesktopClock]`, дети часов — `[Label]` (старых `Plate`/`Accent`/`Divider`/`Time`/`Day`/`Right` нет) |
+| Прицел в покое | `Dot = 7.0×7.0`, `Shadow = 11.5×11.5`, `reticleAlpha = 1.00`, `scale = 1.000`, `dot alpha = 0.550` |
+| Наведение | `HasInteractable = true` (контролируемая установка) → `scale = 1.642` (цель 1.65), `dot alpha = 0.945`; после сброса — `scale = 1.008` |
+| Рабочий стол | `desktopAlpha = 1`, `clockAlpha = 1`, текст `ДЕНЬ 1  \|  06:15` = `BunkerTimeManager.FormattedTime`; `fontSize 12`, цвет `(1,1,1,0.45)`, `MidlineRight`, `characterSpacing 1.5`, `Outline` отсутствует |
+| Вёрстка футера | `rightInset = 24.0 px`; верх/низ часов `48.0 / 0.0` совпадают с границами футера → радар `SONAR/ONLINE` не перекрыт; `Left = ВЫБЕРИТЕ РАЗДЕЛ`, `Center = Esc / E — выйти` (`anchoredPos (0, 0)`, `Midline`) |
+| Модалки | при открытии «Миссий» `clockAlpha = 0`, `reticleAlpha = 0`, `modalOpen = true`; после закрытия — `clockAlpha = 1` с актуальным временем |
+| Закрытие ОС | `clockAlpha = 0`, `reticleAlpha = 1`, `timeScale = 1`, курсор `Locked` |
+| Консоль | **0 ошибок** после компиляции (только предсуществующие CS0618/UAC) и **0 ошибок** после Play-прогона |
+
+### 21.3 Известные нюансы
+
+* Реакция прицела на наведение проверялась без перестановки камеры: свойство `PlayerInteractionDetector.HasInteractable` на один прогон выставлялось контролируемо, затем возвращалось в `false` — сам контроллер и его сглаживание не менялись.
+* Скрытие часов в магазине идёт по тому же условию `droneShop.IsOpen` в `LateUpdate`; код видимости не менялся, поэтому отдельного прогона витрины в этой итерации не требовалось.
+* Часы остаются внутри `TerminalFooter`, поэтому при закрытии `ComputerOS` и при `HideForShop()` они скрываются вместе с родительским `CanvasGroup` рабочего стола.
+
+---
+
+## 22. Пакет исправлений бункера (28.11.2026)
+
+Задача: время и звук в модальных окнах, комфортные субтитры с перебиванием, свободная витрина магазина, точечные UI-фиксы, уведомление на иконке и лёгкая атмосфера — **без изменения света, без нового аудио, без правки `FpsCounterHud` и шрифтов `ComputerOS`**.
+
+### 22.1 Что сделано
+
+| # | Область | Решение |
+|---|---|---|
+| 1 | Время в модалках | `BunkerModalStack`: `AnyOpen` (курсор/прицел/рейкаст) отделён от `FreezesTime` (`pause \|\| settings`); `Apply()` → `timeScale = AnyOpen && FreezesTime ? 0 : 1`. В `ComputerOS`, «Миссиях» и магазине `Time.timeScale = 1`, часы в футере идут |
+| 2 | `Alt+Tab` | `PlayerController.OnApplicationFocus()` → первой строкой `if (BunkerModalStack.AnyOpen) return;` |
+| 3 | Мёртвые `timeScale` | Из `InteractionUIController.OpenShop/CloseShop/OpenMissionBoard/CloseMissionBoard` и `CloseMissionBoardButton` убраны прямые `Time.timeScale`/курсор (компоненты в сценах не используются) |
+| 4 | Пауза во сне | `BunkerPauseController.Update()` не открывает паузу при `BunkerBedInteractable.IsSleeping` |
+| 5 | Звук на паузе | `AudioListener.pause = true` в `OpenPause()`; `false` в `Resume()`, `ExitToMainMenu()`, `OnDisable()`, `OnStateChanged` |
+| 6 | Субтитры | Scaled-время (`useUnscaledTime = false`), `ShowLine(..., interrupt: true)` для рации и реплики нового дня, `Hide()` завершает callback текущей реплики (анти-дедлок) |
+| 7 | Магазин: подсказки | `Open()` → `HideHint()`/`HideSittingHint()`; `CloseShop()` возвращает «Встать [Пробел]», если игрок сидит |
+| 8 | Магазин: 360° | `DroneShopShowcase` — накопление кватерниона вокруг осей камеры, `Slerp`, без ограничения наклона; `R` — плавный возврат к `Quaternion.identity` |
+| 9 | Магазин: кадр | `DroneShopCamera` Эйлер `(4, 6, 0)`, `DroneShopSpawnPoint.x = −1.25`, `displaySize` 0.79/0.70 (+27 %), `rotorRadius` 0.14/0.12 |
+| 10 | Прицел | `CenterReticleController.HideImmediate()` + `BunkerModalStack.StateApplied` — нет однокадрового «проблеска» |
+| 11 | Футер паузы | `512×28`, TMP 15 pt (было `512×18` / 25 pt) |
+| 12 | Панель миссий | `MissionSelectPanel` root `Image.color.a` = `1.0` (было `0.985`) |
+| 13 | Бейдж | Новый `DesktopIconBadge` на `ComputerOS/Btn_Missions/Badge`: `Outline` 20 + `Dot` 16 `#DB143D`, `raycastTarget = false`, «дыхание» ±4 %; API `SetUnread(bool)` |
+| 14 | Пылинки | `BunkerDustParticles` (`maxParticles 80`, 70 живых), материал `Assets/Materials/BunkerDust.mat` на `Sprites/Default`, текстура `Assets/Textures/UI/DustParticle.png` |
+| 15 | Мерцание ламп | Новый `BunkerLampFlicker` на `Light_Lamp_04` и `Light_Lamp_02 `; пишет только `light.intensity`, серии `2–4` просадок `35–70 %`, возврат ровно к `baseIntensity` |
+| 16 | Сборка | `Assets/Scripts/Editor/BunkerPolishBuilder.cs` — `Tools ▸ DroneSimulator ▸ Bunker ▸ Build Atmosphere and Badge (Bunker)`; идемпотентно, плюс отдельные пункты для пылинок/ламп/бейджа |
+
+Новые файлы: `Assets/Scripts/Interaction/DesktopIconBadge.cs`, `Assets/Scripts/Interaction/BunkerLampFlicker.cs`, `Assets/Scripts/Editor/BunkerPolishBuilder.cs`, `Assets/Materials/BunkerDust.mat`, `Assets/Textures/UI/DustParticle.png`.
+
+### 22.2 Проверка (Play Mode, `Bunker(main)`, 28.11.2026)
+
+| Шаг | Замер |
+|---|---|
+| `ComputerOS` открыт | `timeScale = 1`, `modalOpen = true`, `freezes = false`, курсор `None`; время `06:07 → 06:14`, `DesktopClock` текст `ДЕНЬ 1  \|  06:14`, `clockAlpha = 1` |
+| `Alt+Tab` при открытом столе | `OnApplicationFocus(true)` → курсор остался `None`, `visible = true` |
+| Пауза | `timeScale = 0`, `AudioListener.pause = true`, `freezes = true`; субтитр заморожен на `alpha 0.044`, время стоит на `06:05`; после `Resume()` — `timeScale 1`, `AudioListener.pause false` |
+| Пауза во сне | `bed.IsSleeping = true` + Esc (`wasPressedThisFrame = true`) → пауза **не** открылась (`timeScale 1`); при `false` тот же Esc открывает паузу (`timeScale 0`, `AudioListener.pause true`) |
+| Субтитры | после `interrupt` на экране только новая реплика (`Speaker = Командир`, `Line = НОВАЯ ПРИОРИТЕТНАЯ РЕПЛИКА`), старая очередь снята |
+| Бейдж | до брифинга `unread = false`; после `OnCommanderBriefingFinished` — `true`; после `OpenMissionMenu()` — `false`; после `AdvanceDay(2)` — `true` |
+| Магазин | `timeScale = 1`, `hintAlpha = 0`, `sittingHintAlpha = 0`; «разведчик»: вьюпорт `(0.314, 0.440)`, ширина `0.209`, правый край `0.419` (< `0.615`), `min.y = −0.565` (19.3 см над столом); «страйк»: `(0.314, 0.436)`, `min.y = −0.650` (10.8 см) |
+| Вращение | 3 драга по `(900, 1200)` → `target` достигается `Slerp`-ом ровно; вертикальный драг `400 px` (112°) → `up.y = −0.45` (дрон перевёрнут), ограничений нет; `ResetView()` → `angleFromIdentity = 0.000` |
+| Выход из магазина | `DroneShopStage = 0`, рабочий стол вернулся, `sittingHintAlpha = 1` (игрок «сидит») |
+| Прицел | при открытии ОС/паузы `alpha = 0` синхронно; после закрытия ОС — `alpha = 1` |
+| Футер паузы | rect `512×28`, `fontSize 15`, `GetPreferredValues = 131.6×16.8` — влезает |
+| Панель миссий | `Image.color.a = 1.0` |
+| Пылинки | `BunkerDustParticles`, `particleCount = 70`, материал `BunkerDust` / `Sprites/Default` |
+| Мерцание | `baseIntensity = 4` у обеих ламп, просадки `0.610` и `0.584` от базы, после серии — ровно `4.000` |
+| Свет | 13 источников: `intensity/range/color/shadows/transform` до и после совпадают (устойчивый хеш `FE94CEF772BDE2C2`) |
+| Консоль | **0 ошибок** после компиляции и **0 ошибок** после Play-прогона (только предсуществующие CS0618/UAC-предупреждения) |
+| Временные файлы | `Temp/ShopVerify/` (2 кадра) и `Temp/BunkerAudit/` удалены |
+
+### 22.3 Известные нюансы
+
+* `Time.timeScale = 1` в `ComputerOS` означает, что игровое время идёт и пока игрок сидит за терминалом: за один вечер в ОС можно «прожить» несколько игровых часов. Это требование задачи, но при появлении таймеров/дедлайнов это надо учитывать.
+* Счётчик FPS не менялся, поэтому при открытом терминале он теперь виден поверх рабочего стола (раньше скрывался из-за `timeScale = 0`) — это следствие нового поведения времени, а не правка `FpsCounterHud`.
+* `DesktopIconBadge` живёт под `ComputerOS`, поэтому его `Update`-пульсация работает только при открытом рабочем столе (в закрытом состоянии объект неактивен — кадры не тратятся).
+* Мерцание рандомное; в одном прогоне серия может не попасть в короткое окно наблюдения. Контракт (база, диапазон, возврат) проверен вызовом `StartSeries()`/`FinishSeries()`.
+* Пылинки используют `Sprites/Default` (как процедурные винты витрины): шейдер уже проверен в этом проекте и не даёт «розового» материала в URP.
+* Правки футера паузы, `MissionSelectPanel` и кадрирования витрины внесены в сцену напрямую (без отдельного билдера) — значения зафиксированы здесь и в `02` §3.9.
+
+---
+
+## 23. Тестовый режим без сохранения прогресса (28.11.2026)
+
+Задача: каждый новый запуск игры или Play Mode начинается «как при первом входе» — «Тренировка» и остальные миссии не пройдены, день 1, рация активна, брифинг не пройден. При этом прогресс внутри одной сессии сохраняется, настройки игрока не сбрасываются, а сама система сохранений возвращается одним флагом.
+
+### 23.1 Найденные источники прогресса
+
+| Источник | Что хранил | Было |
+|---|---|---|
+| `Assets/Scripts/Data/ProgressService.cs` | `progress.json` в `Application.persistentDataPath`: `completedMissionIds`, `unlockedMissionIds`, `totalScore`, `records[]`; статический кэш `data` | `Load()` читал файл всегда, `Save()` писал всегда. В `%LocalLow%\DefaultCompany\DroneSimulator\progress.json` лежал старый хвост: `training_mission` пройдена, `totalScore = 700`, 4 прохождения |
+| `Assets/Scripts/Data/MissionContext.cs` | статика `Current`, `SelectedDrone`, `LastResult`, `LastTimeElapsed`, `LastTargetsDestroyed`, `ReturnedFromMission` | жила между сценами (нужно для дебрифа), но при выключенном Domain Reload могла протечь в следующий запуск |
+| `Assets/Scripts/Interaction/BunkerStoryProgress.cs` | `CurrentDay`, `IntroSeen`, `BriefingDone`; `PlayerPrefs`: `BunkerStory.Day/IntroSeen/BriefingDone` | `persistProgress = false` сбрасывал прогресс **на каждом входе в сцену**, поэтому возврат из «Тренировки» обнулял день и брифинг |
+| `Assets/Scripts/Interaction/DesktopIconBadge.cs` | бейдж «непрочитано» на `ComputerOS/Btn_Missions` | своё состояние (`acknowledgedDay`, `briefingAcknowledged`) не сохранялось, выводится из сюжетного прогресса |
+| `Assets/Scripts/MainMenu/SettingsService.cs` | `settings.json` — настройки игрока | **не трогались** (прямой запрет задачи) |
+
+Запись результата миссий идёт только через `MissionController.EndMission → ProgressService.RecordResult` (входы: `TrainingManager`, `AmbushMissionDirector`), поэтому одного флага в `ProgressService` достаточно для всех миссий. `PlayerPrefs` во всём проекте используется только в `BunkerStoryProgress`; ScriptableObject-ассеты прогресс не хранят.
+
+### 23.2 Что сделано
+
+| Файл | Изменение |
+|---|---|
+| `Assets/Scripts/Data/ProgressPolicy.cs` (новый) | Единый флаг `public static readonly bool PersistProgress = false;`. `true` — вернуть сохранения. `settings.json` не затрагивает |
+| `ProgressService.cs` | при `false`: `Load()` не читает файл и возвращает пустой `SaveData`, `Save()` сразу выходит, `ResetProgress()` только чистит память и файл; `[RuntimeInitializeOnLoadMethod(SubsystemRegistration)]` обнуляет `data` и удаляет устаревший `progress.json`, пишет одну строку в лог |
+| `MissionContext.cs` | `[RuntimeInitializeOnLoadMethod(SubsystemRegistration)]` обнуляет всю статику новой сессии, включая `ReturnedFromMission` |
+| `BunkerStoryProgress.cs` | память сессии в статике (`sessionDay/sessionIntroSeen/sessionBriefingDone/sessionInitialized`) + сброс её в `SubsystemRegistration`; `PersistProgress => persistProgress && ProgressPolicy.PersistProgress`; первый вход в сессии — «как в первый раз» и чистка `BunkerStory.*`, повторный вход (возврат из миссии) — продолжение; `PlayerPrefs` только при включённых сохранениях |
+
+Поведение: `Boot → Bunker(main) → PreparingDemo → Bunker(main)` внутри одного запуска засчитывает «Тренировку» и сохраняет день/брифинг; `Stop → Play` (или перезапуск билда) снова даёт день 1, непройденный брифинг, звенящую рацию и «Тренировку» без статуса «пройдена». `settings.json` читается/пишется как раньше.
+
+**Как включить сохранения обратно:** `ProgressPolicy.PersistProgress = true` в `Assets/Scripts/Data/ProgressPolicy.cs` (и, при необходимости, `persistProgress = true` у `BunkerStoryProgress` в сцене `Bunker(main)`). Больше ничего править не нужно.
+
+### 23.3 Проверка (Play Mode, 28.11.2026)
+
+| Шаг | Результат |
+|---|---|
+| Компиляция | Консоль — **0 ошибок** |
+| Первый вход | `progress.json` удалён при старте; до бункера `IsCompleted(training_mission) = false`, `totalScore = 0`, `records = 0`; ключи `BunkerStory.*` отсутствуют (`-1`) |
+| `Bunker(main)` | `state = Gameplay`, `CurrentDay = 1`, `IntroSeen = false`, `BriefingDone = false`, `PersistProgress = false`; после интро `IntroSeen = true`, рация звонит (`IsRinging = true`), часы `06:04` |
+| Завершение «Тренировки» в памяти | `RecordResult(Success, 120 c, 3 цели)` → `IsCompleted = true`, `totalScore = 175`, `attempts = 1`; `File.Exists(progress.json) = false` — на диск ничего не записалось |
+| Возврат в бункер (та же сессия) | после перезагрузки сцены `CurrentDay = 2`, `BriefingDone = true`, рация молчит, «Тренировка» остаётся пройденной, файла нет |
+| `Stop → Play` | `IsCompleted = false`, `totalScore = 0`, `records = 0`, `ReturnedFromMission = false`, файла нет; в бункере снова день 1, брифинг не пройден, рация звонит |
+| Настройки | `settings.json` не изменён: `fpsMouseSensitivity = 0.3043`, `masterVolume = 1.0`, `qualityLevel = 5`, `showFpsCounter = true` |
+| Консоль после Play | **0 ошибок** |
+
+### 23.4 Известные нюансы
+
+* `DesktopIconBadge.acknowledgedDay` — состояние UI текущей сцены, а не сохранённый прогресс: после возврата из миссии бейдж может снова подсветиться за уже просмотренный день. Если это станет мешать, его состояние можно так же перенести в статику сессии.
+* В режиме без сохранений редакторная проверка `Tools ▸ DroneSimulator ▸ Missions ▸ 1. Validate Mission Gating` видит пустой прогресс (это ожидаемо: она симулирует списки в памяти и ничего не пишет).
+* `GameStateMachine` и `EWService.BoundaryJamIntensity` остаются статическими без сброса; при выключенном Domain Reload их состояние по-прежнему может протечь — это вне рамок задачи о прогрессе.
 
 
