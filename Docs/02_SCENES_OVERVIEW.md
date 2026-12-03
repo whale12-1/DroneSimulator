@@ -89,7 +89,7 @@
 | `DroneShop` | `DroneShopController` (+ дочерний `DroneShopUI`) | Состояние витрины: каталог `DroneShopEntry`, переключение камеры, спавн/удаление витринной копии дрона (см. §3.7) |
 | `DroneShopCamera`, `DroneShopSpawnPoint`, `DroneShopLight` | `Camera` (без `AudioListener`), `Transform`, `Light` | Камера витрины `(−0.84, −0.19, 2.73)`, Эйлер `(4, 6, 0)`, FOV 48 (с 28.11.2026 — дрон кадрируется в левой свободной зоне); точка спавна над деревянным столом `(−1.25, −0.46, 4.95)`; мягкая подсветка над столом. Все выключены вне магазина |
 | `MissionSelectPanel` (prefab instance) | `MissionSelectScreen`, `MissionMenuController` | Меню выбора миссий внутри ОС |
-| `InteractionCanvas` | `InteractionUIController` | Подсказки взаимодействия (компактные надписи на 75 % высоты и у нижнего края, без плашек), окна «магазин» и «карта миссий» |
+| `InteractionCanvas` | `InteractionUIController` | Подсказки взаимодействия (компактные надписи на 75 % высоты и у нижнего края, без плашек); legacy-окна `ShopWindow` / «карта миссий» удалены 03.12.2026 |
 | `PauseManager` | `BunkerPauseController` | Пауза по `Esc`, настройки, выход в главное меню |
 | `SettingsPanel` (prefab instance) | `SettingsPanel` | Настройки в паузе |
 | `BunkerStoryProps` | — (контейнер) | Сюжетный реквизит: кровать, рация, радио (см. §3.1, §3.2) |

@@ -13,7 +13,7 @@
 Это «чистая» база знаний по игровому проекту DroneSimulator, собранная **заново с нуля** по фактическому состоянию ассетов и кода (а не по прежним заметкам).
 Старая документация в `Docs/` удалена полностью (включая `ARCHITECTURE.md`, `CONTEXT.md`, `INDEX.md`, `SETTINGS_DESIGN.md`, `MissionSelectScreen_preview.png`, `PlayerAnimator.controller.bak`).
 
-Область анализа сознательно ограничена пятью сценами игрового цикла. Все прочие сцены (`SampleScene`, `TerrainDemoScene`, `player`, `FunctionalUI-Demo`, `FirstMission(SpizjenyiVaarik)`) в аудит **не входят** — они помечены как «вне области» и предназначены к удалению позже.
+Область анализа — пять сцен игрового цикла. **03.12.2026 в проекте удалены все прочие сцены** (24 файла: `SampleScene`, `player`, `FunctionalUI-Demo`, 9 файлов `_Recovery`, демо-сцены ассет-паков — `DemoHDRP`, `TerrainDemoScene_URP`-аналоги и др.). В `Assets/` осталось ровно 5 сцен, и все они включены в Build Settings. Подробности — `05_CURRENT_STATE.md` §24.
 
 ---
 

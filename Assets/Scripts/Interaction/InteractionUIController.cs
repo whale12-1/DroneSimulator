@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityEngine.InputSystem;
 using TMPro;
 
 public class InteractionUIController : MonoBehaviour
@@ -12,32 +11,10 @@ public class InteractionUIController : MonoBehaviour
     [SerializeField] private CanvasGroup sittingHintGroup;
     [SerializeField] private TMP_Text sittingHintText;
 
-    [Header("Windows")]
-    [SerializeField] private CanvasGroup shopGroup;
-    [SerializeField] private CanvasGroup missionBoardGroup;
-
-    private float lastOpenTime;
-    private int currentOpenWindow = 0;
-
     private void Awake()
     {
         if (hintGroup != null) hintGroup.alpha = 0f;
         if (sittingHintGroup != null) sittingHintGroup.alpha = 0f;
-        if (shopGroup != null) shopGroup.alpha = 0f;
-        if (missionBoardGroup != null) missionBoardGroup.alpha = 0f;
-    }
-
-    private void Update()
-    {
-        if (currentOpenWindow == 0) return;
-        if (Time.unscaledTime - lastOpenTime < 0.2f) return;
-
-        Keyboard keyboard = Keyboard.current;
-        if (keyboard != null && (keyboard.escapeKey.wasPressedThisFrame || keyboard.eKey.wasPressedThisFrame))
-        {
-            if (currentOpenWindow == 1) CloseShop();
-            else if (currentOpenWindow == 2) CloseMissionBoard();
-        }
     }
 
     public void ShowHint(string text)
@@ -74,40 +51,5 @@ public class InteractionUIController : MonoBehaviour
     public void HideSittingHint()
     {
         if (sittingHintGroup != null) sittingHintGroup.alpha = 0f;
-    }
-
-    // Окна «Магазин» и «Карта миссий» — пустые legacy-контейнеры (в бункере
-    // магазин реализован 3D-витриной DroneShopController). Time.timeScale и курсор
-    // здесь больше НЕ трогаются: единственный владелец глобального состояния —
-    // BunkerModalStack, иначе прямое timeScale = 0/1 конфликтовало с рабочим
-    // столом, панелью миссий и паузой.
-    public void OpenShop()
-    {
-        lastOpenTime = Time.unscaledTime;
-        currentOpenWindow = 1;
-        if (shopGroup != null) shopGroup.alpha = 1f;
-        HideHint();
-        HideSittingHint();
-    }
-
-    public void CloseShop()
-    {
-        currentOpenWindow = 0;
-        if (shopGroup != null) shopGroup.alpha = 0f;
-    }
-
-    public void OpenMissionBoard()
-    {
-        lastOpenTime = Time.unscaledTime;
-        currentOpenWindow = 2;
-        if (missionBoardGroup != null) missionBoardGroup.alpha = 1f;
-        HideHint();
-        HideSittingHint();
-    }
-
-    public void CloseMissionBoard()
-    {
-        currentOpenWindow = 0;
-        if (missionBoardGroup != null) missionBoardGroup.alpha = 0f;
     }
 }

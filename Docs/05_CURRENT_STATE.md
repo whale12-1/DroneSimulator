@@ -78,13 +78,13 @@
 
 | Область | Состояние | Признаки в коде/ассетах |
 |---|---|---|
-| Магазин/ангар в бункере | 🟡 каркас | `InteractionUIController.OpenShop()/OpenMissionBoard()`, `HangarInteractable`, `MissionBoardInteractable`, `CloseMissionBoardButton` — окна открываются, но контента нет |
-| Выбор дрона в бункере | 🟡 каркас | `GameSession.SelectedDroneConfig` — поле есть, но сервис **нигде не используется** |
+| ~~Магазин/ангар в бункере~~ | ✅ **закрыто 03.12.2026** | Legacy-окна `ShopWindow` в `InteractionCanvas`, методы `OpenShop/CloseShop/OpenMissionBoard/CloseMissionBoard` и скрипты `HangarInteractable` / `MissionBoardInteractable` / `CloseMissionBoardButton` удалены как мёртвый код; магазин бункера — 3D-витрина `DroneShopController` |
+| Выбор дрона в бункере | 🟡 каркас | мёртвый сервис `GameSession` удалён 03.12.2026; выбор дрона по-прежнему происходит только в миссиях |
 | Третья миссия | 🟡 пустой ассет | `Missions/Mission3.asset`: `sceneName` пуст, `defaultDrone: {fileID: 0}`, не в реестре |
 | Тип цели `ReachPoint` | 🟡 код есть, данных нет | `MissionController` умеет, но `reachPointTarget` = `null` во всех сценах |
 | Рестарт миссии | 🔴 неверно | `MissionUIManager.RestartMission()` всегда грузит `PreparingDemo` |
-| Перехватчик (Interceptor) | ⛔ вне области | `IntersectorHUD`, `IntersectorCollision`, `IntersectorConfig.asset`, сцены `player`/`FunctionalUI-Demo` |
-| Бомбы/сброс | ⛔ вне области | `DropDroneMechanism`, `DroppedBomb`, `DropHUD`, поля `bombPrefab/maxAmmo/dropCooldown` в `DroneConfig` не используются в 5 сценах |
+| Перехватчик (Interceptor) | ⛔ вне области | `IntersectorHUD`, `IntersectorCollision`, `IntersectorConfig.asset`; сцены `player`/`FunctionalUI-Demo` **удалены 03.12.2026** |
+| Бомбы/сброс | ⛔ вне области | `DropDroneMechanism`, `DroppedBomb`, `DropHUD`, поля `bombPrefab/maxAmmo/dropCooldown` в `DroneConfig` не используются в 5 сценах; скрипты **сохранены** как задел на будущее (03.12.2026) |
 | Вражеские «Шахеды» | ⛔ вне области | `EnemyDroneHealth`, `ShahedFlight`, `BulletParticleCollision` |
 
 ---
@@ -131,7 +131,7 @@
 | 22 | `currentHealth` возвращает **остаток** здоровья (`=> totalHealth`) | `VehicleHealth.cs:19` |
 | 23 | `ProgressService.CompleteMission(m, score)` — второй путь записи прогресса (в 5 сценах не используется) | `ProgressService.cs:122-135` |
 | 24 | `GameEvents.ClearAll()` не вызывается нигде | `GameEvents.cs:25` |
-| 25 | `GameSession` — мёртвый singleton | `MainMenu/GameSession.cs` |
+| 25 | ~~`GameSession` — мёртвый singleton~~ — ✅ **закрыто 03.12.2026**: файл удалён | `MainMenu/GameSession.cs` |
 | 26 | `Bootstrapper.missionRegistry` — поле без использования | `Bootstrapper.cs:6` |
 | 27 | `MainMenuController.registry` нужен только для логов — **частично закрыто 22.11.2026**: недостижимый `OnBackFromMissions()` удалён | `MainMenuController.cs` |
 | 28 | ~~`MissionSelectPanel` в `MainMenu` — мёртвый UI~~ — ✅ **закрыто 22.11.2026**: инстанс удалён из сцены | сцена `MainMenu.unity` |
@@ -139,20 +139,22 @@
 | 30 | `VehicleSmartAI` рисует `Debug.DrawRay` каждый кадр | `VehicleSmartAI.cs:167-168` |
 | 31 | `TrainingManager` удаляет все `ParticleSystem` вне Canvas и глушит аудио при смене главы | `TrainingManager.cs:185-195` |
 | 32 | `PlayerInteractionDetector` — raycast каждый кадр без троттлинга | `PlayerInteractionDetector.cs:11-35` |
-| 33 | Кнопки магазина/карты миссий открывают пустые окна | `InteractionUIController.cs:72-112` |
+| 33 | ~~Кнопки магазина/карты миссий открывают пустые окна~~ — ✅ **закрыто 03.12.2026**: мёртвые окна и методы удалены | `InteractionUIController.cs` |
 | 34 | `Mission3.asset` — пустой недостижимый ассет | `Resources/Missions/Mission3.asset` |
 
 ---
 
 ## 4. Мёртвый / недостижимый код (вне 5 сцен)
 
-Скрипты существуют и компилируются, но ни в одной из 5 сцен (и ни в одном их префабе) не привязаны:
+**Обновлено 03.12.2026 — чистка выполнена.** Удалены как мёртвые (0 привязок в сценах/префабах и 0 живых ссылок в коде):
 
-`DropHUD`, `IntersectorHUD`, `DropDroneMechanism`, `DroppedBomb`, `IntersectorCollision`, `BulletParticleCollision`, `EnemyDroneHealth` (`DroneHealth.cs`), `ShahedFlight` (`DroneFlightScript.cs`), `MissionBoardInteractable`, `HangarInteractable`, `CloseMissionBoardButton`, `GameSession`, `ProgressService.CompleteMission`, `MissionObjectiveType.ReachPoint` (нет данных в миссиях).
+`HangarInteractable`, `MissionBoardInteractable`, `CloseMissionBoardButton`, `GameSession`, `MissionHud` + Editor-билдер `MissionHudBinder` (парой), `KeyBindingRow`.
 
-Плюс **сцены вне области** (подлежат удалению по плану): `Scenes/player.unity`, `Scenes/FunctionalUI-Demo.unity`, `Scenes/FirstMission(SpizjenyiVaarik).unity`, а также `SampleScene` и `TerrainDemoScene`, которые всё ещё включены в Build Settings.
+Осталось (компилируется, в 5 сценах не используется, **сохранено осознанно** как задел): `DropHUD`, `IntersectorHUD` (`InterceptorHUD`), `DropDroneMechanism`, `DroppedBomb`, `IntersectorCollision` (`InterceptorCollision`), `BulletParticleCollision`, `EnemyDroneHealth` (`DroneHealth.cs`), `ShahedFlight` (`DroneFlightScript.cs`), `PerfBenchmarkRunner` (нужен Editor-инструменту `Assets/Editor/GrassOptimizationTools.cs`), `ProgressService.CompleteMission`, `MissionObjectiveType.ReachPoint` (нет данных в миссиях).
 
-Удаление этих скриптов освободит от зависимостей поля `DroneConfig` (`bombPrefab`, `maxAmmo`, `dropCooldown`) и `SettingsData` (`monoMode`, `muteOnSignalLoss`, `KeyBinding.keyBindings` — не используются в UI и в 5 сценах).
+**Сцены:** в проекте осталось ровно 5 сцен игрового цикла; остальные 24 (включая `player`, `FunctionalUI-Demo`, `SampleScene`, 9 файлов `_Recovery` и демо-сцены ассет-паков) удалены 03.12.2026 — см. §24.
+
+Удаление «бомбовых» скриптов в будущем освободит поля `DroneConfig` (`bombPrefab`, `maxAmmo`, `dropCooldown`); сейчас они оставлены вместе с `Bomb.prefab` / `S-Mine.prefab`.
 
 ---
 
@@ -230,7 +232,7 @@
 | `MissionCard` | серая плитка #12, чужой замок, LE 400×400 | плоская плитка 840×150, превью 200×126, HUF #20/#50, рамка выбора `#DB143D` |
 | `ComputerOS` | белый квадрат «миссии» | металлическая плитка 160×160 + иконка #15 + шапка/футер терминала |
 | Подсказки | белый TMP 28 без фона | плашки 560×56 / 460×52, красный акцент (**22.11.2026** заменены на компактные надписи 20/18 px с `Outline` — см. §9.5) |
-| `ShopWindow` | заголовок 60, кнопка 300×80 `UISprite` | плашка 720×420, заголовок 32, кнопка 220×56 красная |
+| ~~`ShopWindow`~~ | заголовок 60, кнопка 300×80 `UISprite` | плашка 720×420, заголовок 32, кнопка 220×56 красная; **объект удалён из `Bunker(main)` 03.12.2026** |
 
 ### 9.2 Технические решения
 
@@ -404,7 +406,7 @@
 ### 10.2 Сознательно не менялось
 
 * **M7** — пауза со стула (`Esc` сидя игнорируется) оставлена как есть по решению дизайна.
-* **M8** — `ShopWindow` / `InteractionUIController.CloseShop()` не тронуты.
+* **M8** — `ShopWindow` / `InteractionUIController.CloseShop()` не трогались в рамках UI-унификации; **03.12.2026 удалены** как мёртвый код (см. §24).
 * **M12** — `SceneLoader.postLoadDelay = 1.5 с` оставлен: задержка скрывает телепортацию на стул после миссии.
 * Остальные мелкие пункты (`m1` позиции подсказок, `m2` `Cursor.visible`, `m3` hover-звуки, `m5` превью миссий, `m6` скролл настроек, `m8` магазин, `m10` подписи «только для миссий», `m12` логи, `m14` разрешение в редакторе) — без изменений.
 
@@ -1052,7 +1054,7 @@ Play Mode, поза `WalkieHold`, время заморожено (`Time.timeSca
 |---|---|---|
 | 1 | Время в модалках | `BunkerModalStack`: `AnyOpen` (курсор/прицел/рейкаст) отделён от `FreezesTime` (`pause \|\| settings`); `Apply()` → `timeScale = AnyOpen && FreezesTime ? 0 : 1`. В `ComputerOS`, «Миссиях» и магазине `Time.timeScale = 1`, часы в футере идут |
 | 2 | `Alt+Tab` | `PlayerController.OnApplicationFocus()` → первой строкой `if (BunkerModalStack.AnyOpen) return;` |
-| 3 | Мёртвые `timeScale` | Из `InteractionUIController.OpenShop/CloseShop/OpenMissionBoard/CloseMissionBoard` и `CloseMissionBoardButton` убраны прямые `Time.timeScale`/курсор (компоненты в сценах не используются) |
+| 3 | Мёртвые `timeScale` | Из `InteractionUIController.OpenShop/CloseShop/OpenMissionBoard/CloseMissionBoard` и `CloseMissionBoardButton` убраны прямые `Time.timeScale`/курсор (компоненты в сценах не используются); **03.12.2026** методы и скрипт удалены целиком |
 | 4 | Пауза во сне | `BunkerPauseController.Update()` не открывает паузу при `BunkerBedInteractable.IsSleeping` |
 | 5 | Звук на паузе | `AudioListener.pause = true` в `OpenPause()`; `false` в `Resume()`, `ExitToMainMenu()`, `OnDisable()`, `OnStateChanged` |
 | 6 | Субтитры | Scaled-время (`useUnscaledTime = false`), `ShowLine(..., interrupt: true)` для рации и реплики нового дня, `Hide()` завершает callback текущей реплики (анти-дедлок) |
@@ -1150,4 +1152,60 @@ Play Mode, поза `WalkieHold`, время заморожено (`Time.timeSca
 * В режиме без сохранений редакторная проверка `Tools ▸ DroneSimulator ▸ Missions ▸ 1. Validate Mission Gating` видит пустой прогресс (это ожидаемо: она симулирует списки в памяти и ничего не пишет).
 * `GameStateMachine` и `EWService.BoundaryJamIntensity` остаются статическими без сброса; при выключенном Domain Reload их состояние по-прежнему может протечь — это вне рамок задачи о прогрессе.
 
+---
 
+## 24. Полная чистка проекта: сцены и мёртвый legacy-код (03.12.2026)
+
+Этап 1 из 2: инвентаризация → утверждение списка → удаление батчами, после каждого батча — перекомпиляция и проверка всех 5 сцен.
+
+### 24.1 Удалено — 24 лишние сцены
+
+| Группа | Файлы |
+|---|---|
+| Краш-recovery Unity | `_Recovery/0.unity`, `0 (1)…0 (8).unity` — 9 шт. |
+| Сцены вне цикла | `Scenes/player.unity`, `Scenes/FunctionalUI-Demo.unity`, `Scenes/SampleScene.unity` |
+| Демо-сцены ассет-паков (только `.unity`, паки целы) | `TerrainTexturesPackFree/DemoScene/Demo.unity` (~60 МБ), `UnityTechnologies/ParticlePack/.../Main Scene with Legacy Particles.unity`, `Polyzero/ElectricCables/Demo/DemoHDRP.unity`, `Vefects/.../VFX_Scene_Overview.unity`, `Vefects/.../Vefects Secret Extra Scene.unity`, `VegetationInstancer/Demo/testScene.unity`, `Volklight/BTR/DemoScene.unity`, `ZIL130_MilitaryTruck/Scenes/SampleScene.unity`, `ALP_Assets/.../DemoScene.unity`, `AltonGames/.../Demo.unity`, `R3DWorks/.../URP_RiversideAssetLayout.unity`, `S-Mine 35/Scenes/Demo.unity` |
+
+`EditorBuildSettings` изначально содержал только 5 нужных сцен и не менялся.
+
+⚠️ `Assets/Polyzero/ElectricCables/Demo/Prefabs/Eletric_pole.prefab` + меш и текстуры **используются** в `FirstMission(Forest)` — папка `Demo` сохранена целиком, удалён только файл сцены.
+
+### 24.2 Удалено — мёртвый legacy-код
+
+| Файл | Класс | Доказательство |
+|---|---|---|
+| `Interaction/HangarInteractable.cs` | `HangarInteractable` | был привязан только в `player.unity` (удалена), вызовов в коде нет |
+| `Interaction/MissionBoardInteractable.cs` | `MissionBoardInteractable` | то же |
+| `Interaction/CloseMissionBoardButton.cs` | `CloseMissionBoardButton` | 0 привязок, 0 ссылок |
+| `MainMenu/GameSession.cs` | `GameSession` | мёртвый singleton, 0 привязок |
+| `UI/MissionHud.cs` + `Scripts/Editor/MissionHudBinder.cs` | `MissionHud` / Editor-билдер | HUD не привязан ни к одной сцене/префабу, в коде только комментарии; билдер удалён парой |
+| `UI/KeyBindingRow.cs` | `KeyBindingRow` | 0 привязок; единственное упоминание — текст `Debug.LogWarning` в `InputMapValidator.cs` |
+
+Сохранены осознанно (см. §4): `DropHUD`, `IntersectorHUD`, `IntersectorCollision`, `EnemyDroneHealth`, `ShahedFlight`, `DropDroneMechanism`, `DroppedBomb`, `BulletParticleCollision`, `PerfBenchmarkRunner` (нужен `Assets/Editor/GrassOptimizationTools.cs`).
+
+### 24.3 Удалено — мёртвый UI и хвосты
+
+| Объект / папка | Что именно |
+|---|---|
+| `Bunker(main)/InteractionCanvas/ShopWindow` | 8 GameObject (`ShopWindow → Plate → Frame / Title / CloseButton+Text / AccentRule / Placeholder`), `CanvasGroup.alpha = 0`. Единственная ссылка — поле `InteractionUIController.shopGroup`, единственный вход — `HangarInteractable` (удалён) |
+| `InteractionUIController.cs` | удалены поля `shopGroup`, `missionBoardGroup`, `lastOpenTime`, `currentOpenWindow`, их сброс в `Awake`, мёртвый `Update()`, методы `OpenShop/CloseShop/OpenMissionBoard/CloseMissionBoard`, `using UnityEngine.InputSystem`. Подсказки (`ShowHint/HideHint/ShowSittingHint/HideSittingHint`) сохранены |
+| `Assets/TutorialInfo/` | шаблон URP: `Readme.cs`, `ReadmeEditor.cs`, `Layout.wlt`, `URP.png`, 3 × `.uss` |
+| `Assets/Scenes/TerrainDemoScene/` | bake-данные удалённой сцены: `LightingData.asset`, 8 lightmap PNG/EXR, 9 reflection probe EXR |
+| `Assets/_TerrainAutoUpgrade/` | 5 `.terrainlayer`-дублей |
+| `Assets/Screenshots/`, `Assets/Debug/Screenshots/` | скриншоты аудита (папки пересоздаются Editor-инструментами при запуске) |
+| пустые папки | `_Recovery`, `Debug`, `AltonGames/.../Scene`, `Vefects/.../Scene/Scenes`, `S-Mine 35/Scenes` |
+
+### 24.4 Проверки по батчам
+
+| Батч | Компиляция | 5 сцен |
+|---|---|---|
+| 1. 24 сцены | 0 ошибок | открываются, `Missing Script` = 0, битых зависимостей = 0 |
+| 2. 8 скриптов | ⚠️ сначала 3 ошибки в `Assets/Editor/GrassOptimizationTools.cs` (`PerfBenchmarkRunner`) → файл **восстановлен из git**, D.4 отменён по решению пользователя | 0 / 0 |
+| 3. `ShopWindow` + `InteractionUIController` | 0 ошибок | `Bunker(main)`: объектов 771 → 763, `Missing Script` = 0 |
+| 4. `TutorialInfo` + bake-хвосты | 0 ошибок | 0 / 0 |
+
+Play Mode (03.12.2026): `Boot → MainMenu` (FSM `MainMenu`), `Play → Bunker(main)` (FSM `Gameplay`, `timeScale = 1`), `Esc` → `timeScale 0` + курсор `None`, `Resume` → `1` + `Locked`; `ShowHint/HideHint` → `alpha 1/0`; `PreparingDemo` — 14 с игрового времени, дрон активен; `FirstMission(Forest)` — 11.6 с, террейн 11 слоёв, FSM `Gameplay`. **Консоль — 0 ошибок** (остались только сторонние предупреждения: видео-фон `WindowsMediaFoundation`, шейдер `Nature/Soft Occlusion` у деревьев, колесо `Himers`).
+
+Не тронуто: `ProjectSettings/ProjectSettings.asset` (Graphics API), `Packages/*`, `ProgressPolicy.PersistProgress = false`, `FpsCounterHud`, свет/тени `Bunker(main)`, шрифты `ComputerOS`, физика дронов, аудиосистема, префабы и модели, `Tools/`. Побочная правка TMP-атласа `LiberationSans SDF - Fallback.asset` откачена через git.
+
+**Замеченные баги (не правились, вне задачи):** `MissionUIManager.RestartMission()` всегда грузит `PreparingDemo`; `ChairInteractable` пишет 5 отладочных `Debug.Log` на посадку/вставание.
