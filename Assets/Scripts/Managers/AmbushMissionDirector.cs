@@ -24,6 +24,12 @@ public class AmbushMissionDirector : MonoBehaviour
     [SerializeField] private GameObject subtitlePanel;
     [SerializeField] private TMP_Text subtitleText;
 
+    [Header("Обратная связь по попаданиям")]
+    [Tooltip("Минимальный интервал между репликами о попадании в одну машину, сек.")]
+    [SerializeField] private float hitReportCooldown = 2.5f;
+    [Tooltip("Длительность реплики о попадании, сек.")]
+    [SerializeField] private float hitReportDuration = 2.5f;
+
     // Очередь титров: событийные реплики (остановка РСЗО) не должны перебивать
     // титр, который игрок ещё читает, — каждое сообщение ждёт своей очереди.
     private readonly Queue<SubtitleRequest> pendingSubtitles = new Queue<SubtitleRequest>();
@@ -40,6 +46,24 @@ public class AmbushMissionDirector : MonoBehaviour
     private bool btrDestroyed = false;
     private bool missionEnded = false;
     private bool himarsStopReported = false;
+
+    // Кэш прочности: реплика о попадании показывается по факту падения HP.
+    private float btrMaxHealth = -1f;
+    private float himarsMaxHealth = -1f;
+    private float lastBtrHealth = -1f;
+    private float lastHimarsHealth = -1f;
+    private float nextHitReportAt;
+
+    // ------------------------------------------------------------ состояние для HUD
+
+    /// <summary>БТР прикрытия уничтожен — цель сменилась на отступающую РСЗО.</summary>
+    public bool BtrDestroyed => btrDestroyed;
+
+    /// <summary>Фаза «погоня»: БТР уничтожен, РСЗО отступает.</summary>
+    public bool ChasePhase => btrDestroyed && !missionEnded;
+
+    /// <summary>Текущее здоровье РСЗО (0 — уничтожена).</summary>
+    public float HimarsHealth => himarsHealth != null ? himarsHealth.currentHealth : 0f;
 
     // Результат, который передадим в MissionController после короткой паузы с титрами.
     private MissionResult pendingResult;
@@ -62,12 +86,67 @@ public class AmbushMissionDirector : MonoBehaviour
         }
 
         ValidateReferences();
+        CacheVehicleHealth();
 
-        if (subtitlePanel != null) subtitlePanel.SetActive(false);
+        // До первого реального сообщения плашка скрыта целиком, включая текст:
+        // пустой чёрный прямоугольник «РАДИОСВЯЗЬ» висеть на экране не должен.
+        HideSubtitle();
+
         if (btrAI != null) btrAI.enabled = false;
         if (himarsStrike != null) himarsStrike.enabled = false;
 
         StartCoroutine(MissionSequence());
+    }
+
+    // VehicleHealth.totalHealth — ТЕКУЩИЙ ресурс (он уменьшается попаданиями),
+    // поэтому процент прочности считается от значения, снятого на старте.
+    private void CacheVehicleHealth()
+    {
+        btrMaxHealth = btrHealth != null ? Mathf.Max(1f, btrHealth.currentHealth) : -1f;
+        himarsMaxHealth = himarsHealth != null ? Mathf.Max(1f, himarsHealth.currentHealth) : -1f;
+
+        lastBtrHealth = btrMaxHealth;
+        lastHimarsHealth = himarsMaxHealth;
+    }
+
+    // Радиосвязь должна реагировать не только на уничтожение, но и на попадания —
+    // иначе удар по БТР выглядит «немым». Единого события «получил урон» у корпуса
+    // нет (GameEvents.ModuleHit приходит только от модулей), поэтому прочность
+    // сравнивается кадр к кадру: это один float-ref на машину.
+    private void Update()
+    {
+        if (missionEnded) return;
+
+        ReportHitOnVehicle(btrHealth, ref lastBtrHealth, btrMaxHealth, "БТР", btrDestroyed);
+        ReportHitOnVehicle(himarsHealth, ref lastHimarsHealth, himarsMaxHealth, "РСЗО", false);
+    }
+
+    private void ReportHitOnVehicle(VehicleHealth vehicle, ref float cachedHealth, float maxHealth,
+                                    string label, bool destructionReported)
+    {
+        if (vehicle == null) return;
+
+        float health = vehicle.currentHealth;
+
+        if (cachedHealth < 0f) { cachedHealth = health; return; }
+        if (health >= cachedHealth) { cachedHealth = health; return; }
+
+        cachedHealth = health;
+
+        // Уничтожение озвучивает сам сценарий («БТР УНИЧТОЖЕН…» / финал РСЗО).
+        if (health <= 0f || destructionReported) return;
+
+        // Сценарные реплики не перебиваем, очередь попаданий не размножаем.
+        if (Time.time < nextHitReportAt) return;
+        if (Time.time < subtitleHideAt || pendingSubtitles.Count > 0) return;
+
+        float percent = maxHealth > 0f ? health / maxHealth * 100f : health;
+
+        // Нелетальное попадание не должно показывать «0 %» или отрицательное число.
+        int shown = Mathf.Clamp(Mathf.RoundToInt(percent), 1, 99);
+
+        nextHitReportAt = Time.time + Mathf.Max(0.5f, hitReportCooldown);
+        ShowSubtitle($"<b>ПОПАДАНИЕ</b> · {label} · прочность {shown} %", Mathf.Max(0.5f, hitReportDuration));
     }
 
     private void OnEnable()
@@ -253,12 +332,15 @@ public class AmbushMissionDirector : MonoBehaviour
 
         GameEvents.RaiseRadioMessage();
 
+        // Плашка и текст включаются вместе: SetActive(true) на контейнере НЕ включает
+        // дочерний SubtitleText, из-за чего «РАДИОСВЯЗЬ» висела пустой.
+        if (subtitleText != null) subtitleText.gameObject.SetActive(true);
         if (subtitlePanel != null) subtitlePanel.SetActive(true);
 
         if (subtitleText != null)
         {
             if (service != null && service.Data != null && service.Data.gameplay != null)
-                subtitleText.fontSize = Mathf.Clamp(service.Data.gameplay.subtitleFontSize, 8, 72);
+                subtitleText.fontSize = Mathf.Clamp(service.Data.gameplay.subtitleFontSize, 16, 26);
 
             subtitleText.text = text;
         }
@@ -274,6 +356,14 @@ public class AmbushMissionDirector : MonoBehaviour
     private void HideSubtitle()
     {
         subtitleHideAt = 0f;
+
+        // Пустая плашка не остаётся на экране: текст очищается и выключается.
+        if (subtitleText != null)
+        {
+            subtitleText.text = "";
+            subtitleText.gameObject.SetActive(false);
+        }
+
         if (subtitlePanel != null) subtitlePanel.SetActive(false);
     }
 

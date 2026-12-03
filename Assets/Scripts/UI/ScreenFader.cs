@@ -25,6 +25,12 @@ public class ScreenFader : MonoBehaviour
         fadeGroup.blocksRaycasts = false;
     }
 
+    /// <summary>
+    /// Экран затемнён или затемняется. Читают миссионные HUD-элементы: на время
+    /// титра главы/перехода IMGUI не должен пробиваться поверх чёрного экрана.
+    /// </summary>
+    public bool IsFading => fadeGroup != null && fadeGroup.alpha > 0.001f;
+
     // Обновляет текст на уже затемнённом экране без перезапуска корутины:
     // сон в бункере перематывает часы каждую игровую минуту.
     public void SetMessage(string text)

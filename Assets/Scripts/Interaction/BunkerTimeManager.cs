@@ -3,37 +3,45 @@ using UnityEngine;
 
 // Игровое время бункера: одна реальная секунда = одна игровая минута.
 //
-// В обычном геймплее время тикает по Time.deltaTime: при Time.timeScale = 0
-// (ComputerOS, пауза, настройки — всё это держит BunkerModalStack) часы
-// останавливаются сами, отдельных проверок не нужно.
+// Состояние часов живёт в сессионной статике и двигается тикером
+// BunkerTimeTicker (DontDestroyOnLoad). Поэтому время продолжает идти, пока
+// игрок находится в PreparingDemo или FirstMission(Forest), и возвращается в
+// бункер уже продвинувшимся — HUD и часы рабочего стола сразу показывают
+// актуальное значение.
+//
+// Часы стоят при Time.timeScale = 0 (пауза, настройки, открытые окна с
+// остановкой времени) и в Boot / MainMenu / Loading.
 //
 // Во время сна (IsSleeping = true) автоматическое тиканье выключается,
 // а минуты прокручивает BunkerBedInteractable через SetTime — иначе перемотка
-// шла бы дважды: и корутиной кровати, и Update.
+// шла бы дважды: и корутиной кровати, и тикером.
 //
-// Смена суток: BunkerStoryProgress.AdvanceDay() вызывается ровно один раз при
-// переходе через утро (morningHour, по умолчанию 06:00), даже если игрок не спал,
-// а просто дождался утра. Пока идёт сон, день двигает кровать, поэтому
-// автопереход подавлен — иначе один и тот же переход считался бы дважды.
+// Смена суток: BunkerStoryProgress.AdvanceDayInSession() вызывается ровно один
+// раз при переходе через утро (morningHour, по умолчанию 06:00), даже если
+// игрок не спал, а просто дождался утра — в том числе во время миссии.
 public class BunkerTimeManager : MonoBehaviour
 {
     private const int MinutesPerDay = 24 * 60;
+    private const int DefaultStartHour = 6;
+    private const int DefaultStartMinute = 0;
+    private const float DefaultMinutesPerRealSecond = 1f;
+    private const int DefaultMorningHour = 6;
 
-    [Header("Старт (каждый запуск сцены)")]
+    [Header("Старт (каждый запуск игры/Play Mode)")]
     [Range(0, 23)]
-    [SerializeField] private int startHour = 6;
+    [SerializeField] private int startHour = DefaultStartHour;
     [Range(0, 59)]
-    [SerializeField] private int startMinute = 0;
+    [SerializeField] private int startMinute = DefaultStartMinute;
 
     [Header("Ход времени")]
-    [Tooltip("Сколько игровых минут проходит за одну реальную секунду.")]
+    [Tooltip("Сколько игровых минут проходит за одну реальную секунду. Действует во всех сценах геймплея.")]
     [Min(0f)]
-    [SerializeField] private float minutesPerRealSecond = 1f;
+    [SerializeField] private float minutesPerRealSecond = DefaultMinutesPerRealSecond;
 
     [Header("Смена суток")]
     [Tooltip("Утро, при переходе через которое проживаются сутки.")]
     [Range(0, 23)]
-    [SerializeField] private int morningHour = 6;
+    [SerializeField] private int morningHour = DefaultMorningHour;
     [Tooltip("Двигать день автоматически, если игрок дождался утра без сна.")]
     [SerializeField] private bool advanceDayAtMorning = true;
     [SerializeField] private BunkerStoryProgress progress;
@@ -41,100 +49,134 @@ public class BunkerTimeManager : MonoBehaviour
     [Header("Отладка")]
     [SerializeField] private bool verboseLogging = true;
 
-    private float minuteAccumulator;
-    private long absoluteMinutes;   // монотонные игровые минуты от старта сцены
-    private long lastMorningIndex;  // сколько раз утро уже наступало
+    // ---------------------------------------------------------- сессионное состояние
 
-    public int CurrentHour { get; private set; }
-    public int CurrentMinute { get; private set; }
-    public int TotalMinutesFromMidnight => CurrentHour * 60 + CurrentMinute;
-    public string FormattedTime => FormatClock(CurrentHour, CurrentMinute);
-    public bool IsSleeping { get; private set; }
-    public int MorningHour => morningHour;
+    private static long sessionAbsoluteMinutes;   // монотонные игровые минуты от старта сессии
+    private static float sessionAccumulator;
+    private static long sessionLastMorningIndex;  // сколько раз утро уже наступало
+    private static int sessionHour;
+    private static int sessionMinute;
+    private static bool sessionInitialized;
+    private static bool sessionSleeping;
+    private static float sessionMinutesPerRealSecond = DefaultMinutesPerRealSecond;
+    private static int sessionMorningHour = DefaultMorningHour;
+    private static bool sessionAdvanceDayAtMorning = true;
+
+    // События статики: экземпляр подписывается и переизлучает свои OnMinuteChanged /
+    // OnHourChanged, поэтому подписчики (HUD, часы рабочего стола) не меняются.
+    private static event Action<int, int> SessionMinuteChanged;
+    private static event Action<int> SessionHourChanged;
+
+    public int CurrentHour => sessionHour;
+    public int CurrentMinute => sessionMinute;
+    public int TotalMinutesFromMidnight => sessionHour * 60 + sessionMinute;
+    public string FormattedTime => FormatClock(sessionHour, sessionMinute);
+    public bool IsSleeping => sessionSleeping;
+    public int MorningHour => sessionMorningHour;
 
     // Точки расширения для сюжетных событий по расписанию.
     public event Action<int, int> OnMinuteChanged;
     public event Action<int> OnHourChanged;
+
+    // Часы сбрасываются только при новом запуске Play Mode / игры
+    // (SubsystemRegistration), в духе ProgressPolicy.PersistProgress = false.
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetSessionState()
+    {
+        sessionAbsoluteMinutes = 0;
+        sessionAccumulator = 0f;
+        sessionLastMorningIndex = 0;
+        sessionHour = 0;
+        sessionMinute = 0;
+        sessionInitialized = false;
+        sessionSleeping = false;
+        sessionMinutesPerRealSecond = DefaultMinutesPerRealSecond;
+        sessionMorningHour = DefaultMorningHour;
+        sessionAdvanceDayAtMorning = true;
+        SessionMinuteChanged = null;
+        SessionHourChanged = null;
+    }
+
+    // Тикер создаётся один раз за запуск: он живёт между сценами и двигает часы
+    // и в бункере, и в миссиях, где компонента BunkerTimeManager нет.
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    private static void EnsureTicker()
+    {
+        if (FindAnyObjectByType<BunkerTimeTicker>() != null) return;
+
+        GameObject host = new GameObject("BunkerTimeTicker");
+        DontDestroyOnLoad(host);
+        host.AddComponent<BunkerTimeTicker>();
+    }
 
     private void Awake()
     {
         if (progress == null) progress = GetComponent<BunkerStoryProgress>();
         if (progress == null) progress = FindAnyObjectByType<BunkerStoryProgress>();
 
-        ResetToStartTime();
+        // Настройки инспектора применяются к сессии один раз при входе в бункер.
+        sessionMinutesPerRealSecond = Mathf.Max(0f, minutesPerRealSecond);
+        sessionMorningHour = Mathf.Clamp(morningHour, 0, 23);
+        sessionAdvanceDayAtMorning = advanceDayAtMorning;
+
+        // Первый вход в сессии задаёт стартовое время. Возврат из миссии
+        // состояние НЕ сбрасывает: время шло, пока игрок был на задании.
+        if (!sessionInitialized)
+        {
+            ResetToStartTime();
+        }
+        else
+        {
+            OnMinuteChanged?.Invoke(sessionHour, sessionMinute);
+            Log($"Сессия продолжена: {FormattedTime}, день {BunkerStoryProgress.SessionDay}");
+        }
     }
 
-    private void Update()
+    private void OnEnable()
     {
-        if (IsSleeping) return;
-        if (minutesPerRealSecond <= 0f) return;
-
-        minuteAccumulator += Time.deltaTime * minutesPerRealSecond;
-        if (minuteAccumulator < 1f) return;
-
-        int wholeMinutes = Mathf.FloorToInt(minuteAccumulator);
-        minuteAccumulator -= wholeMinutes;
-        AddMinutes(wholeMinutes);
+        SessionMinuteChanged += HandleSessionMinuteChanged;
+        SessionHourChanged += HandleSessionHourChanged;
     }
 
-    // Возврат к стартовому времени. Вызывается в Awake: прогресс, как и раньше,
-    // живёт только в памяти сессии (BunkerStoryProgress.persistProgress = false),
-    // поэтому каждый запуск Boot -> MainMenu -> Bunker(main) начинается с 06:00
-    // и ничего не пишется в PlayerPrefs.
+    private void OnDisable()
+    {
+        SessionMinuteChanged -= HandleSessionMinuteChanged;
+        SessionHourChanged -= HandleSessionHourChanged;
+    }
+
+    private void HandleSessionMinuteChanged(int hour, int minute) => OnMinuteChanged?.Invoke(hour, minute);
+    private void HandleSessionHourChanged(int hour) => OnHourChanged?.Invoke(hour);
+
+    // Возврат к стартовому времени. Вызывается в Awake только при первом входе
+    // в сессии (Boot -> MainMenu -> Bunker(main)) и вручную из инспектора.
     public void ResetToStartTime()
     {
         int total = Mathf.Clamp(startHour, 0, 23) * 60 + Mathf.Clamp(startMinute, 0, 59);
-        absoluteMinutes = total;
-        minuteAccumulator = 0f;
-        lastMorningIndex = MorningIndexAt(absoluteMinutes);
-        SetClock(total, force: true);
+        sessionAbsoluteMinutes = total;
+        sessionAccumulator = 0f;
+        sessionLastMorningIndex = MorningIndexAt(sessionAbsoluteMinutes);
+        sessionSleeping = false;
+        sessionInitialized = true;
+        SetSessionClock(total, force: true);
 
-        Log($"Время установлено: {FormattedTime} (1 сек = {minutesPerRealSecond:0.##} мин)");
+        Log($"Время установлено: {FormattedTime} (1 сек = {sessionMinutesPerRealSecond:0.##} мин)");
     }
 
     // Прямая установка часов и минут. Сутки не меняются: переход через утро
-    // считается только при реальном ходе времени (Update / AddMinutes).
+    // считается только при реальном ходе времени (тикер / AddMinutes).
     public void SetTime(int hour, int minute)
     {
+        EnsureSessionInitialized();
+
         int total = Wrap(hour * 60 + minute);
-        long dayBase = absoluteMinutes - Wrap(TotalMinutesFromMidnight);
-        absoluteMinutes = dayBase + total;
-        lastMorningIndex = MorningIndexAt(absoluteMinutes);
-        SetClock(total, force: false);
+        long dayBase = sessionAbsoluteMinutes - Wrap((int)(sessionAbsoluteMinutes % MinutesPerDay));
+        sessionAbsoluteMinutes = dayBase + total;
+        sessionLastMorningIndex = MorningIndexAt(sessionAbsoluteMinutes);
+        SetSessionClock(total, force: false);
     }
 
     // Прибавляет минуты с корректным переходом через полночь (23:59 -> 00:00).
-    public void AddMinutes(int deltaMinutes)
-    {
-        if (deltaMinutes == 0) return;
-
-        absoluteMinutes += deltaMinutes;
-        SetClock((int)(absoluteMinutes % MinutesPerDay), force: false);
-
-        long morningIndex = MorningIndexAt(absoluteMinutes);
-        long crossings = morningIndex - lastMorningIndex;
-        if (crossings <= 0) return;
-
-        lastMorningIndex = morningIndex;
-
-        if (!advanceDayAtMorning || IsSleeping)
-        {
-            Log($"Утро {FormatClock(morningHour, 0)} прошло без смены дня (сон или флаг выключен)");
-            return;
-        }
-
-        if (progress == null)
-        {
-            Log("Утро наступило, но BunkerStoryProgress не назначен — день не изменился");
-            return;
-        }
-
-        for (long i = 0; i < crossings; i++)
-        {
-            int day = progress.AdvanceDay();
-            Log($"Наступило утро {FormatClock(morningHour, 0)} — День {day}");
-        }
-    }
+    public void AddMinutes(int deltaMinutes) => AddSessionMinutes(deltaMinutes);
 
     // Минуты до ближайшего утра: 06:30 -> 1410, 02:15 -> 225,
     // ровно 06:00 -> полные сутки (1440).
@@ -146,13 +188,13 @@ public class BunkerTimeManager : MonoBehaviour
         return delta;
     }
 
-    // Режим сна: тиканье по Time.deltaTime выключается, время ведёт кровать.
+    // Режим сна: автоматическое тиканье выключается, время ведёт кровать.
     public void SetSleeping(bool value)
     {
-        if (IsSleeping == value) return;
+        if (sessionSleeping == value) return;
 
-        IsSleeping = value;
-        minuteAccumulator = 0f;
+        sessionSleeping = value;
+        sessionAccumulator = 0f;
 
         Log(value
             ? "Сон: автоматическое тиканье времени приостановлено"
@@ -166,27 +208,97 @@ public class BunkerTimeManager : MonoBehaviour
         return $"{h:00}:{m:00}";
     }
 
-    private void SetClock(int totalMinutes, bool force)
+    // ---------------------------------------------------------- статическое ядро
+
+    /// <summary>
+    /// Один шаг часов. Вызывается BunkerTimeTicker-ом в каждой сцене, поэтому
+    /// время идёт и в бункере, и в миссиях. Пауза (timeScale = 0), Boot,
+    /// MainMenu и Loading время замораживают.
+    /// </summary>
+    internal static void TickSession(float deltaTime)
+    {
+        if (sessionSleeping) return;
+        if (sessionMinutesPerRealSecond <= 0f) return;
+        if (deltaTime <= 0f) return;
+        if (!CanTimeRun()) return;
+
+        EnsureSessionInitialized();
+
+        sessionAccumulator += deltaTime * sessionMinutesPerRealSecond;
+        if (sessionAccumulator < 1f) return;
+
+        int wholeMinutes = Mathf.FloorToInt(sessionAccumulator);
+        sessionAccumulator -= wholeMinutes;
+        AddSessionMinutes(wholeMinutes);
+    }
+
+    private static bool CanTimeRun()
+    {
+        GameState state = GameStateMachine.Current;
+        if (state == GameState.Boot || state == GameState.MainMenu || state == GameState.Loading)
+            return false;
+
+        // На паузе Time.deltaTime и так 0, но проверка делает намерение явным.
+        return Time.timeScale > 0f;
+    }
+
+    // Если бункер ещё не открывали (прямой запуск миссии), часы стартуют с
+    // дефолтного времени. В обычном цикле состояние уже задано Awake-ом бункера.
+    private static void EnsureSessionInitialized()
+    {
+        if (sessionInitialized) return;
+
+        sessionAbsoluteMinutes = DefaultStartHour * 60 + DefaultStartMinute;
+        sessionLastMorningIndex = MorningIndexAt(sessionAbsoluteMinutes);
+        sessionInitialized = true;
+        SetSessionClock((int)(sessionAbsoluteMinutes % MinutesPerDay), force: true);
+    }
+
+    private static void AddSessionMinutes(int deltaMinutes)
+    {
+        if (deltaMinutes == 0) return;
+
+        EnsureSessionInitialized();
+
+        sessionAbsoluteMinutes += deltaMinutes;
+        SetSessionClock((int)(sessionAbsoluteMinutes % MinutesPerDay), force: false);
+
+        long morningIndex = MorningIndexAt(sessionAbsoluteMinutes);
+        long crossings = morningIndex - sessionLastMorningIndex;
+        if (crossings <= 0) return;
+
+        sessionLastMorningIndex = morningIndex;
+
+        if (!sessionAdvanceDayAtMorning || sessionSleeping) return;
+
+        for (long i = 0; i < crossings; i++)
+        {
+            int day = BunkerStoryProgress.AdvanceDayInSession();
+            Debug.Log($"[BunkerTime] Наступило утро {FormatClock(sessionMorningHour, 0)} — День {day}");
+        }
+    }
+
+    private static void SetSessionClock(int totalMinutes, bool force)
     {
         int total = Wrap(totalMinutes);
         int hour = total / 60;
         int minute = total % 60;
 
-        if (!force && hour == CurrentHour && minute == CurrentMinute) return;
+        if (!force && hour == sessionHour && minute == sessionMinute) return;
 
-        int previousHour = CurrentHour;
-        CurrentHour = hour;
-        CurrentMinute = minute;
+        int previousHour = sessionHour;
+        sessionHour = hour;
+        sessionMinute = minute;
 
-        OnMinuteChanged?.Invoke(hour, minute);
-        if (force || hour != previousHour) OnHourChanged?.Invoke(hour);
+        SessionMinuteChanged?.Invoke(hour, minute);
+        if (force || hour != previousHour) SessionHourChanged?.Invoke(hour);
     }
 
     // Пол (floor) от деления сдвига на сутки: важно для отрицательного сдвига,
     // когда стартовое время раньше утра (например, 02:00 при morningHour = 6).
-    private long MorningIndexAt(long absolute)
+    private static long MorningIndexAt(long absolute)
     {
-        long offset = absolute - morningHour * 60L;
+        long offset = absolute - sessionMorningHour * 60L;
         long index = offset / MinutesPerDay;
         if (offset < 0 && offset % MinutesPerDay != 0) index--;
         return index;

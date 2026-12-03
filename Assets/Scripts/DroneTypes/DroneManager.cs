@@ -420,6 +420,44 @@ public class DroneManager : MonoBehaviour
 
     public int AliveDronesCount => GetAliveDronesCount();
 
+    /// <summary>Сколько в миссии слотов ударных дронов (включая уже потерянные).</summary>
+    public int StrikeSlotCount
+    {
+        get
+        {
+            int count = 0;
+            foreach (var slot in activeSlots)
+            {
+                if (slot != null && slot.config != null && slot.config.droneRole == DroneRole.Strike) count++;
+            }
+
+            return count;
+        }
+    }
+
+    /// <summary>
+    /// Сколько ударных дронов ещё доступно. Разведчик в счёт не идёт: им нельзя
+    /// уничтожить технику, поэтому потеря всех ударных бортов — это поражение,
+    /// даже если в воздухе остался наблюдатель.
+    /// </summary>
+    public int AliveStrikeDronesCount
+    {
+        get
+        {
+            int count = 0;
+            foreach (var slot in activeSlots)
+            {
+                if (slot == null || slot.droneObject == null) continue;
+                if (slot.config != null && slot.config.droneRole == DroneRole.Strike) count++;
+            }
+
+            return count;
+        }
+    }
+
+    /// <summary>В пуле есть ударные дроны, и все они потеряны.</summary>
+    public bool StrikeDronesDepleted => StrikeSlotCount > 0 && AliveStrikeDronesCount <= 0;
+
     public int ActiveDroneNumber
     {
         get

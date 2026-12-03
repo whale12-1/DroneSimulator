@@ -39,6 +39,8 @@ public class TrainingManager : MonoBehaviour
     [SerializeField] private Transform activeDroneTransform;
     [SerializeField] private TMP_Text instructionText;
     [SerializeField] private TMP_Text subtitleText;
+    [Tooltip("Контейнер канала субтитров (плашка + текст). Если пусто — используется родитель subtitleText.")]
+    [SerializeField] private GameObject subtitlePanel;
     [SerializeField] private ScreenFader screenFader;
     [SerializeField] private DroneManager droneManager;
 
@@ -74,11 +76,36 @@ public class TrainingManager : MonoBehaviour
     private bool isTransitioning = false;
 
     private TargetLockManager currentLockManager;
+    private MissionUIManager missionUi;
+
+    // ---------------------------------------------------------- состояние для HUD
+
+    public TrainingChapter Chapter => currentChapter;
+    public TrainingStep Step => currentStep;
+    public int GatesPassed => gatesPassed;
+    public int TotalGates => Mathf.Max(1, totalGates);
+    public int DestroyedModules => destroyedModulesCount;
+    public int TotalModules => Mathf.Max(1, totalModulesToDestroy);
+    public bool IsTransitioning => isTransitioning;
+    public bool IsRespawning => isRespawning;
+
+    private void Awake()
+    {
+        if (subtitlePanel == null && subtitleText != null)
+            subtitlePanel = subtitleText.transform.parent != null ? subtitleText.transform.parent.gameObject : subtitleText.gameObject;
+
+        missionUi = FindAnyObjectByType<MissionUIManager>(FindObjectsInactive.Include);
+
+        // Панель краха и поражение по бортам в обучении не используются:
+        // ударный дрон заменяется автоматически (RespawnStrikeDroneRoutine).
+        MissionController controller = FindAnyObjectByType<MissionController>();
+        if (controller != null) controller.failWhenNoStrikeDrones = false;
+    }
 
     private void Start()
     {
         lastHintsEnabled = HintsEnabled();
-        if (subtitleText != null) subtitleText.gameObject.SetActive(false);
+        HideSubtitlePanel();
 
         if (activeDroneTransform != null)
         {
@@ -211,6 +238,13 @@ public class TrainingManager : MonoBehaviour
         isTransitioning = true;
         instructionText.text = "";
 
+        // HUD и рамка захвата цели не должны пробиваться поверх титра главы:
+        // ReconHUD/StrikeHUD рисуются через IMGUI, который в Unity рисуется
+        // поверх Overlay-канваса (включая затемнение с текстом).
+        ClearTargetLock();
+        HideSubtitlePanel();
+        if (missionUi != null) missionUi.SetHudVisible(false);
+
         if (screenFader != null)
             yield return StartCoroutine(screenFader.FadeOut(title));
 
@@ -220,6 +254,10 @@ public class TrainingManager : MonoBehaviour
         CleanupChapter(envChapter1);
         CleanupChapter(envChapter2);
         CleanupChapter(envChapter3);
+
+        // Горение обломков предыдущего этапа удаляется на 100%: его контейнеры
+        // не должны переезжать в следующие ангары.
+        WreckBurnVfx.DestroyAll();
 
         // Бесхозные рантайм-клоны эффектов (Instantiate без родителя) не попадают
         // в CleanupChapter: они висят в корне сцены. Пример — WildFire от макета
@@ -295,6 +333,8 @@ public class TrainingManager : MonoBehaviour
         UpdateUI();
         if (screenFader != null)
             yield return StartCoroutine(screenFader.FadeIn());
+
+        if (missionUi != null) missionUi.SetHudVisible(true);
 
         isTransitioning = false;
     }
@@ -438,7 +478,7 @@ public class TrainingManager : MonoBehaviour
         if (service != null && service.Data != null && service.Data.gameplay != null)
         {
             if (!service.Data.gameplay.subtitlesEnabled) return;
-            subtitleText.fontSize = Mathf.Clamp(service.Data.gameplay.subtitleFontSize, 10, 40);
+            subtitleText.fontSize = Mathf.Clamp(service.Data.gameplay.subtitleFontSize, 16, 26);
         }
 
         GameEvents.RaiseRadioMessage();
@@ -450,13 +490,32 @@ public class TrainingManager : MonoBehaviour
     private IEnumerator SubtitleRoutine(string message, float seconds)
     {
         subtitleText.text = message;
-        subtitleText.gameObject.SetActive(true);
+        SetSubtitlePanelActive(true);
 
         yield return new WaitForSecondsRealtime(seconds);
 
         subtitleText.text = "";
-        subtitleText.gameObject.SetActive(false);
+        SetSubtitlePanelActive(false);
         subtitleRoutine = null;
+    }
+
+    // Плашка субтитров — отдельный контейнер (фон, рамка, подпись). Скрипты
+    // включают/выключают его целиком, чтобы подложка не висела без текста.
+    // ВАЖНО: SetActive(false) на контейнере НЕ включает дочерний SubtitleText —
+    // без явного включения текста плашка «РАДИОСВЯЗЬ» оставалась пустой.
+    private void SetSubtitlePanelActive(bool active)
+    {
+        if (subtitleText != null) subtitleText.gameObject.SetActive(active);
+
+        if (subtitlePanel != null) subtitlePanel.SetActive(active);
+    }
+
+    // Пустая плашка не должна висеть на экране: текст очищается вместе с уходом.
+    private void HideSubtitlePanel()
+    {
+        if (subtitleText != null) subtitleText.text = "";
+
+        SetSubtitlePanelActive(false);
     }
 
     private void HandleOutOfBoundsStarted()
@@ -469,8 +528,16 @@ public class TrainingManager : MonoBehaviour
         ShowSubtitle("Сигнал восстановлен", 1.5f);
     }
 
+    // Сбрасываем захват: рамка цели не должна остаться на экране после
+    // уничтожения макета и во время титра перехода.
+    private void ClearTargetLock()
+    {
+        if (currentLockManager != null) currentLockManager.currentLockedTarget = null;
+    }
+
     // Удаляем только корневые объекты-клоны с ParticleSystem: эффекты дронов и
-    // Canvas не затрагиваются, потому что они дочерние.
+    // Canvas не затрагиваются, потому что они дочерние. Проверка идёт по детям:
+    // у части префабов ParticleSystem висит не на корне, а на вложенных узлах.
     private static void DestroyOrphanRootVfx()
     {
         GameObject[] roots = UnityEngine.SceneManagement.SceneManager.GetActiveScene().GetRootGameObjects();
@@ -479,7 +546,7 @@ public class TrainingManager : MonoBehaviour
         {
             if (root == null) continue;
             if (!root.name.EndsWith("(Clone)", System.StringComparison.Ordinal)) continue;
-            if (root.GetComponent<ParticleSystem>() == null) continue;
+            if (root.GetComponentInChildren<ParticleSystem>(true) == null) continue;
 
             Destroy(root);
         }

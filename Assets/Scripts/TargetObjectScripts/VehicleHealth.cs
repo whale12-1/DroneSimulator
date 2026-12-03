@@ -10,6 +10,20 @@ public class VehicleHealth : MonoBehaviour, IDamageable
     public Transform turretTransform;
     [SerializeField] private Material overallBurntMaterial;
 
+    [Header("Горение обломков")]
+    [Tooltip("Постоянный огонь на уничтоженной машине (например, VFX_Fire_01_Medium_Smoke). Пусто — только взрыв.")]
+    [SerializeField] private GameObject wreckFireVFX;
+    [Tooltip("Дым на обломках. Пусто — без отдельного дыма.")]
+    [SerializeField] private GameObject wreckSmokeVFX;
+    [Tooltip("Сколько секунд горит обломок. Перед сменой главы огонь удаляется принудительно.")]
+    [Min(1f)]
+    [SerializeField] private float wreckBurnLifetime = 14f;
+    [Tooltip("Масштаб эффектов горения относительно префаба.")]
+    [Min(0.05f)]
+    [SerializeField] private float wreckBurnScale = 1f;
+    [Tooltip("Смещение точки горения в локальных координатах обломка.")]
+    [SerializeField] private Vector3 wreckBurnOffset = new Vector3(0f, 0.6f, 0f);
+
     [Header("Физика и Движение")]
     [SerializeField] private WheelCollider[] wheelColliders;
     [SerializeField] private MonoBehaviour vehicleDriveScript;
@@ -140,11 +154,18 @@ public class VehicleHealth : MonoBehaviour, IDamageable
         // ВАЖНО: скорости обнуляем ДО перевода в kinematic — у кинематического тела
         // Unity игнорирует запись linearVelocity/angularVelocity и пишет warning
         // "Setting linear velocity of a kinematic body is not supported".
+        // Если тело УЖЕ kinematic (VehiclePatrol включает его в OnEnable), запись
+        // скорости не выполняется вообще — иначе предупреждение появляется при
+        // уничтожении любой патрульной машины.
         Rigidbody rb = GetComponent<Rigidbody>();
         if (rb != null)
         {
-            rb.linearVelocity = Vector3.zero;
-            rb.angularVelocity = Vector3.zero;
+            if (!rb.isKinematic)
+            {
+                rb.linearVelocity = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
+            }
+
             rb.isKinematic = true;
         }
 
@@ -187,6 +208,15 @@ public class VehicleHealth : MonoBehaviour, IDamageable
             float lifetime = explosionVfxLifetime;
             if (lifetime <= 0f) lifetime = ResolveLoopingVfxLifetime(explosionVFX);
             if (lifetime > 0f) Destroy(fx, lifetime);
+        }
+
+        // Постоянное горение обломка: взрыв даёт вспышку, а огонь/дым делают
+        // уничтоженную машину заметной с камеры наблюдателя. Контейнер живёт
+        // ребёнком обломка и удаляется по таймеру или принудительно перед
+        // сменой главы (WreckBurnVfx.DestroyAll).
+        if (wreckFireVFX != null || wreckSmokeVFX != null)
+        {
+            WreckBurnVfx.Spawn(transform, wreckFireVFX, wreckSmokeVFX, wreckBurnOffset, wreckBurnScale, wreckBurnLifetime);
         }
 
         EWEmitter emitter = GetComponent<EWEmitter>();

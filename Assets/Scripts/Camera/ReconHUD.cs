@@ -10,6 +10,12 @@ public class ReconHUD : MonoBehaviour
     [SerializeField] private DroneCameraModule cameraModule;
     [SerializeField] private FPVZoom zoomModule;
 
+    // Подавление IMGUI на время титра главы/затемнения: OnGUI рисуется поверх
+    // Overlay-канваса, поэтому без этого рамка захвата пробивалась поверх
+    // баннера «ГЛАВА 2» и затемнения ScreenFader.
+    private TrainingManager training;
+    private ScreenFader screenFader;
+
     private Camera cam;
     private Texture2D pixelTexture;
 
@@ -19,6 +25,9 @@ public class ReconHUD : MonoBehaviour
         if (lockManager == null) lockManager = GetComponent<TargetLockManager>();
         if (cameraModule == null) cameraModule = GetComponent<DroneCameraModule>();
         if (zoomModule == null) zoomModule = GetComponent<FPVZoom>();
+
+        training = FindAnyObjectByType<TrainingManager>(FindObjectsInactive.Include);
+        screenFader = FindAnyObjectByType<ScreenFader>(FindObjectsInactive.Include);
 
         pixelTexture = new Texture2D(1, 1);
         pixelTexture.SetPixel(0, 0, Color.white);
@@ -30,6 +39,8 @@ public class ReconHUD : MonoBehaviour
         if (SceneLoader.Instance != null && SceneLoader.Instance.IsLoading) return;
 
         if (MissionUIManager.IsHudHidden) return;
+        if (screenFader != null && screenFader.IsFading) return;
+        if (training != null && training.IsTransitioning) return;
 
         CameraType camType = (config != null) ? config.cameraType : (cameraModule != null ? cameraModule.CurrentCameraType : CameraType.StrikeFixed);
         if (camType != CameraType.ReconGimbal) return;

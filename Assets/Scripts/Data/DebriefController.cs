@@ -150,7 +150,9 @@ public class DebriefController : MonoBehaviour
 
         string sceneName = MissionContext.Current != null && !string.IsNullOrEmpty(MissionContext.Current.sceneName)
             ? MissionContext.Current.sceneName
-            : "PreparingDemo";
+            : UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+
+        if (string.IsNullOrEmpty(sceneName)) sceneName = "PreparingDemo";
 
         if (GameStateMachine.CanTransitionTo(GameState.Loading))
             GameStateMachine.TransitionTo(GameState.Loading);

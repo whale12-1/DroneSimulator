@@ -79,7 +79,6 @@ public class ChairInteractable : MonoBehaviour, IInteractable
 
     private void SitDown(GameObject interactor)
     {
-        Debug.Log($"[ChairInteractable] SitDown() called: isSitting = {isSitting}, time = {Time.unscaledTime:F3}");
         ResolvePlayer(interactor);
         if (playerController == null || sitPosition == null) return;
 
@@ -105,8 +104,6 @@ public class ChairInteractable : MonoBehaviour, IInteractable
             uiController.HideHint();
             uiController.ShowSittingHint("Встать [Пробел]");
         }
-
-        Debug.Log($"[ChairInteractable] SitDown() done: player position = {player.position}, isSitting = {isSitting}");
     }
 
     public void StandUp()
@@ -115,14 +112,10 @@ public class ChairInteractable : MonoBehaviour, IInteractable
 
         if (IsStandUpBlocked)
         {
-            Debug.Log("[ChairInteractable] StandUp() ignored: ComputerOS is open.");
             return;
         }
 
-        Debug.Log($"[ChairInteractable] StandUp() called: isSitting = {isSitting}, time = {Time.unscaledTime:F3}");
         if (playerController == null) return;
-
-        Debug.Log($"[ChairInteractable] StandUp(): player position before = {playerController.transform.position}");
 
         if (characterController != null) characterController.enabled = false;
         if (standPosition != null)
@@ -144,8 +137,6 @@ public class ChairInteractable : MonoBehaviour, IInteractable
         EffectService.PlaySound(ProceduralClips.Thud(), transform.position, 0.6f);
 
         if (uiController != null) uiController.HideSittingHint();
-
-        Debug.Log($"[ChairInteractable] StandUp() done: player position = {playerController.transform.position}, isSitting = {isSitting}");
     }
 
     private void ResolvePlayer(GameObject interactor)

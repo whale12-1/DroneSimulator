@@ -9,12 +9,20 @@ public class StrikeHUD : MonoBehaviour
     [SerializeField] private DroneCameraModule cameraModule;
     [SerializeField] private EWReceiver ewReceiver;
 
+    // См. ReconHUD: IMGUI рисуется поверх Overlay-канваса, поэтому на время
+    // титра/затемнения HUD обязан молчать.
+    private TrainingManager training;
+    private ScreenFader screenFader;
+
     private Texture2D pixelTexture;
 
     private void Awake()
     {
         if (cameraModule == null) cameraModule = GetComponent<DroneCameraModule>();
         if (ewReceiver == null) ewReceiver = GetComponent<EWReceiver>();
+
+        training = FindAnyObjectByType<TrainingManager>(FindObjectsInactive.Include);
+        screenFader = FindAnyObjectByType<ScreenFader>(FindObjectsInactive.Include);
 
         pixelTexture = new Texture2D(1, 1);
         pixelTexture.SetPixel(0, 0, Color.white);
@@ -26,6 +34,8 @@ public class StrikeHUD : MonoBehaviour
         if (SceneLoader.Instance != null && SceneLoader.Instance.IsLoading) return;
 
         if (MissionUIManager.IsHudHidden) return;
+        if (screenFader != null && screenFader.IsFading) return;
+        if (training != null && training.IsTransitioning) return;
 
         // 1. Проверяем режим камеры и флаг отображения HUD
         CameraType camType = (config != null) ? config.cameraType : (cameraModule != null ? cameraModule.CurrentCameraType : CameraType.StrikeFixed);

@@ -4,13 +4,13 @@ using UnityEngine.Rendering.Universal;
 
 public class NightVisionController : MonoBehaviour
 {
-    [Header("������� �����")]
+    [Header("Профиль дрона")]
     [SerializeField] private DroneConfig config;
 
-    [Header("������")]
-    [Tooltip("��-������ (Spotlight), ������� ������ ������� �����")]
+    [Header("Ссылки")]
+    [Tooltip("ИК-прожектор (Spotlight), который освещает сцену в темноте")]
     [SerializeField] private Light irSpotlight;
-    [Tooltip("��� Full Screen Pass Renderer Feature � URP Asset")]
+    [Tooltip("Имя Full Screen Pass Renderer Feature в URP Asset")]
     [SerializeField] private string rendererFeatureName = "Night Vision Feature";
 
     public bool isNightVisionActive = false;
@@ -19,18 +19,18 @@ public class NightVisionController : MonoBehaviour
 
     private void Awake()
     {
-        // 1. ���������� ����� ���� � ������� URP ���������
+        // 1. Ищем фичу ночного видения в настройках URP-рендерера
         var urpAsset = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
         if (urpAsset != null)
         {
-            // �������� ������ ���������� (������ ��� ���� PC_Renderer)
+            // Берём первый рендерер (обычно это PC_Renderer)
             var rendererDataList = typeof(UniversalRenderPipelineAsset)
                 .GetField("m_RendererDataList", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
                 .GetValue(urpAsset) as ScriptableRendererData[];
 
             if (rendererDataList != null && rendererDataList.Length > 0)
             {
-                // ���� ���� �� �����
+                // Ищем фичу по имени
                 foreach (var feature in rendererDataList[0].rendererFeatures)
                 {
                     if (feature.name == rendererFeatureName)
@@ -44,23 +44,23 @@ public class NightVisionController : MonoBehaviour
 
         if (nvFeature == null)
         {
-            Debug.LogError($"[NV] �� ������� ����� Renderer Feature � ������ '{rendererFeatureName}' � URP Asset!");
+            Debug.LogError($"[NV] Не найдена фича RendererFeature с именем '{rendererFeatureName}' в URP Asset!");
         }
 
-        // 2. ��������� ��-������ �� �������
+        // 2. Настраиваем ИК-прожектор из конфига
         if (irSpotlight != null && config != null)
         {
             irSpotlight.range = config.irRange;
             irSpotlight.spotAngle = config.irSpotAngle;
             irSpotlight.intensity = config.irIntensity;
-            // ��-���� ������� ��� �������� �����, �� �� ������ ��� ������� ��� ���
+            // ИК-свет невидим глазом, но его видит камера ПНВ
             irSpotlight.color = Color.white;
         }
     }
 
     private void Start()
     {
-        // �������������� ��������� ��� �� ������
+        // Принудительно выключаем ПНВ на старте
         SetNightVisionState(false);
     }
 
@@ -86,21 +86,21 @@ public class NightVisionController : MonoBehaviour
     {
         isNightVisionActive = active;
 
-        // ��������/��������� ��� ����-������
+        // Включаем/выключаем саму фичу постобработки
         if (nvFeature != null)
         {
             nvFeature.SetActive(active);
         }
 
-        // ��������/��������� ��-������ (�� ����� ��� ��������� �������� �����)
+        // Включаем/выключаем ИК-прожектор (он нужен для освещения сцены)
         if (irSpotlight != null)
         {
             irSpotlight.enabled = active;
         }
     }
 
-    // ������������� ������: ���� ���� ����������� (������������� �� ������), 
-    // ��� �������������� �����������, ����� �� "�������" �� ������ ������� �����.
+    // Страховка при выходе: если ПНВ был активирован (например, на паузе),
+    // не оставляем его включённым, чтобы эффект не залип на следующем борту.
     private void OnDisable()
     {
         if (isNightVisionActive)

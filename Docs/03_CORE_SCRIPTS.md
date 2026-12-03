@@ -12,7 +12,7 @@
 | Скрипт | Ответственность | Зависит от |
 |---|---|---|
 | `Bootstrapper` | Точка входа: создаёт `SceneLoader` и `SettingsService`, переводит FSM в `MainMenu`, грузит `MainMenu` | `SceneLoader`, `SettingsService`, `GameStateMachine` |
-| `SceneLoader` (singleton) | Асинхронная загрузка сцены, экран загрузки (`CanvasGroup`), проверка Build Settings, задержка `postLoadDelay` (1.5 с), ожидание `BunkerStateRestorer` (до 3 с) | `BunkerStateRestorer` *(протечка слоя)* |
+| `SceneLoader` (singleton) | Асинхронная загрузка сцены, экран загрузки (`CanvasGroup`), проверка Build Settings. **С 04.12.2026:** шторка накрывает экран мгновенно (`alpha = 1`) **до** `LoadSceneAsync`, остаётся непрозрачной всю загрузку и кадр активации, затем выдержка `postActivationHold` (0.9 с, `WaitForSecondsRealtime`), затем fade-out 0.2 с; `isLoading` снимается только после ухода шторки; приоритет отрисовки `sortingOrder = 30000` + `overrideSorting`; ожидание `BunkerStateRestorer` (до 3 с) | `BunkerStateRestorer` *(протечка слоя)* |
 | `GameStateMachine` (static) | FSM: `Boot/MainMenu/MissionSelect/Loading/Gameplay/Paused/Debrief`, матрица допустимых переходов, событие `StateChanged` | — |
 | `GameEvents` (static) | Шина: `ExplosionOccurred`, `DroneExploded`, `DamageApplied`, `VehicleDestroyed`, `ModuleDestroyed`, `DroneSwitched` + `Raise*` + `ClearAll()` | `VehicleHealth`, `VehicleModule`, `DamageData` |
 | `DamageSystem` | Структуры `DamageData` / `ExplosionEventData` + интерфейс `IDamageable` | `WarheadType`, `ModuleType` |
@@ -525,6 +525,30 @@ EWReceiver ──► EWService.SampleJamAt, PostFxRouter
 * `Assets/Prefabs/Drones/StrikeDrone 1.prefab` — `NightVisionController.config = SmallFpvHeatConfig`, `isNightVisionActive = false`; то же поле сброшено в `GimbalDrone Variant.prefab`;
 * `DroneConfigs/*.asset` — `droneRole` (Mavic = Recon, SmallFpv = Strike, Intersector = Interceptor);
 * `Resources/Missions/Mission1.asset` — `targetCount = 3`.
+
+---
+
+## 8. Этап 2 QA: новые и изменённые скрипты (03.12.2026)
+
+| Скрипт | Что делает |
+|---|---|
+| **`UI/MissionHud.cs`** (новый) | Тактический HUD миссий в стиле бункера: рантайм-канвас (`ScaleWithScreenSize 1920×1080, match 0.5`), панель 16…62 px, секции «ДРОНЫ / ЗАДАЧА / ВРЕМЯ», обновление без аллокаций, авто-скрытие на паузе/дебрифе/переходах. Данные: `DroneManager`, `TrainingManager`, `MissionController`, `AmbushMissionDirector` |
+| **`TargetObjectScripts/WreckBurnVfx.cs`** (новый) | Горение обломков: спавнит огонь/дым ребёнком уничтоженной машины, удаляет по таймеру; статический `DestroyAll()` для гарантированной очистки перед сменой главы |
+| **`Interaction/BunkerTimeTicker.cs`** (новый) | `DontDestroyOnLoad`-тикер игровых часов бункера: вызывает `BunkerTimeManager.TickSession(Time.deltaTime)` в любой сцене. Создаётся один раз через `RuntimeInitializeOnLoadMethod(BeforeSceneLoad)` |
+| `Interaction/BunkerTimeManager.cs` | Состояние часов вынесено в сессионную статику; тикает в `Bunker(main)`/`PreparingDemo`/`FirstMission(Forest)`, стоит при `timeScale = 0`, в `Boot`/`MainMenu`/`Loading`; сброс на новом запуске; события HUD переизлучаются из статики; день двигает `BunkerStoryProgress.AdvanceDayInSession()` |
+| `Interaction/BunkerStoryProgress.cs` | Сессионные `AcknowledgedDay`, `IsBriefingAcknowledged`, `AcknowledgeMissionsOpened()`, `MarkBriefingUnacknowledged()`, `AdvanceDayInSession()` — бейдж не загорается повторно после возврата из миссии |
+| `Interaction/DesktopIconBadge.cs` | «Прочитанность» читается/пишется через сессионную статику `BunkerStoryProgress` |
+| `Data/MissionController.cs` | Поражение при `AliveStrikeDronesCount == 0` (разведчик не в счёт), задержка 2 с, приоритет победы (`destroyedTargets >= targetCount`) в тех же кадрах; флаг `failWhenNoStrikeDrones` |
+| `DroneTypes/DroneManager.cs` | `StrikeSlotCount`, `AliveStrikeDronesCount`, `StrikeDronesDepleted` |
+| `Managers/TrainingManager.cs` | Публичное состояние для HUD, скрытие HUD на переходах глав, `subtitlePanel`, `WreckBurnVfx.DestroyAll()`, чистка orphan-VFX по детям. **С 04.12.2026:** `SetSubtitlePanelActive` включает/выключает и сам `SubtitleText` (иначе плашка «РАДИОСВЯЗЬ» оставалась пустой), `HideSubtitlePanel()` очищает текст |
+| `TargetObjectScripts/VehicleHealth.cs` | `wreckFireVFX/wreckSmokeVFX/wreckBurn*`; скорость у kinematic-тела не пишется (варнинг) |
+| `UI/ScreenFader.cs` | Публичный `IsFading` для HUD/IMGUI |
+| `Camera/ReconHUD.cs`, `Camera/StrikeHUD.cs` | Ранний `return` при `IsHudHidden`, `ScreenFader.IsFading`, `TrainingManager.IsTransitioning` |
+| `Interaction/MissionUIManager.cs`, `Data/DebriefController.cs` | Рестарт/повтор миссии: фолбэк на активную сцену; `SetHudVisible` стал публичным |
+| `UI/MissionVictoryPrompt.cs` | Плашка победы на Canvas+TMP в стиле бункера (было IMGUI с системным шрифтом) |
+| `Core/SceneLoader.cs` | Экран загрузки: полоса прогресса `Image.fillAmount`. **С 04.12.2026 (этап 3 QA):** мгновенное появление шторки до `LoadSceneAsync`, непрозрачность на всё время загрузки и кадра активации, выдержка `postActivationHold = 0.9 с` (`WaitForSecondsRealtime`), `isLoading = false` только после fade-out, `operationId` против «протухшего» скрытия, `SceneManager.sceneLoaded` пере-выставляет альфу и `sortingOrder = 30000` |
+| `Managers/AmbushMissionDirector.cs` | **С 04.12.2026:** субтитр включается вместе с плашкой (`subtitleText.gameObject.SetActive`) и очищается при скрытии; добавлены реплики о попаданиях `ПОПАДАНИЕ · БТР/РСЗО · прочность XX %` — сравнение HP кадр к кадру, кулдаун 2.5 с, `Mathf.Clamp(…, 1, 99)`, сценарные реплики не перебиваются |
+| `Interaction/ChairInteractable.cs` | Убраны 6 отладочных `Debug.Log` |
 
 
 

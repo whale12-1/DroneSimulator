@@ -33,8 +33,9 @@ public class DesktopIconBadge : MonoBehaviour
     [SerializeField] private float breatheScale = 0.08f;
 
     // День, на который игрок уже посмотрел «Миссии»; всё, что больше, — новое.
-    private int acknowledgedDay = 1;
-    private bool briefingAcknowledged;
+    // Хранится в сессионной статике BunkerStoryProgress: сцена бункера
+    // перезагружается при возврате из миссии, и поля инстанса обнулялись бы,
+    // заставляя бейдж гореть повторно.
 
     public bool IsUnread { get; private set; }
 
@@ -88,10 +89,10 @@ public class DesktopIconBadge : MonoBehaviour
 
     private void SyncFromState()
     {
-        bool unread = false;
+        bool unread = BunkerStoryProgress.SessionDay > BunkerStoryProgress.AcknowledgedDay;
 
-        if (storyProgress != null && storyProgress.CurrentDay > acknowledgedDay) unread = true;
-        if (briefing != null && briefing.IsBriefingFinished && !briefingAcknowledged) unread = true;
+        if (briefing != null && briefing.IsBriefingFinished && !BunkerStoryProgress.IsBriefingAcknowledged)
+            unread = true;
 
         SetUnread(unread);
     }
@@ -99,22 +100,20 @@ public class DesktopIconBadge : MonoBehaviour
     private void HandleBriefingFinished()
     {
         // Брифинг отработан: пока раздел не открыт, кружок горит.
-        briefingAcknowledged = false;
+        BunkerStoryProgress.MarkBriefingUnacknowledged();
         SetUnread(true);
     }
 
     private void HandleDayPassed(int day)
     {
-        if (day <= acknowledgedDay) return;
+        if (day <= BunkerStoryProgress.AcknowledgedDay) return;
 
         SetUnread(true);
     }
 
     private void HandleMissionsOpened()
     {
-        if (storyProgress != null) acknowledgedDay = storyProgress.CurrentDay;
-        if (briefing != null && briefing.IsBriefingFinished) briefingAcknowledged = true;
-
+        BunkerStoryProgress.AcknowledgeMissionsOpened();
         SetUnread(false);
     }
 

@@ -30,6 +30,17 @@ public class BunkerStoryProgress : MonoBehaviour
     private static bool sessionRadioHintSeen;
     private static bool sessionInitialized;
 
+    // «Прочитано» на рабочем столе: какие сутки и брифинг игрок уже посмотрел.
+    // Живёт в сессионной статике, поэтому возврат из миссии (сцена бункера
+    // перезагружается) не заставляет бейдж «непрочитано» загораться снова.
+    private static int sessionAcknowledgedDay = FirstDay;
+    private static bool sessionBriefingAcknowledged;
+
+    // Запись в PlayerPrefs разрешена только когда у живого компонента включён
+    // persistProgress (и ProgressPolicy.PersistProgress). Нужна статике, которая
+    // двигает день из миссии, где компонента BunkerStoryProgress нет.
+    private static bool sessionPersistEnabled;
+
     [Header("Сохранение прогресса")]
     [Tooltip("Выключено (по умолчанию): прогресс только в памяти сессии, PlayerPrefs не используется. " +
              "Сохранение включается, только если включены И этот флаг, И ProgressPolicy.PersistProgress.")]
@@ -69,10 +80,15 @@ public class BunkerStoryProgress : MonoBehaviour
         sessionBriefingDone = false;
         sessionRadioHintSeen = false;
         sessionInitialized = false;
+        sessionAcknowledgedDay = FirstDay;
+        sessionBriefingAcknowledged = false;
+        sessionPersistEnabled = false;
     }
 
     private void Awake()
     {
+        sessionPersistEnabled = PersistProgress;
+
         if (PersistProgress)
         {
             if (resetOnStart) ResetToFirstRun();
@@ -137,12 +153,55 @@ public class BunkerStoryProgress : MonoBehaviour
     // Увеличивает счётчик суток, сохраняет (если включено) и поднимает событие.
     public int AdvanceDay()
     {
-        CurrentDay = Mathf.Max(FirstDay, CurrentDay + 1);
+        CurrentDay = AdvanceDayInSession();
         Save();
 
         Log($"Прожиты сутки: CurrentDay = {CurrentDay}");
         OnDayPassed?.Invoke(CurrentDay);
         return CurrentDay;
+    }
+
+    // Двигает сутки в сессионной памяти без живого компонента: этим пользуется
+    // BunkerTimeManager, когда утро наступает, пока игрок находится в миссии.
+    public static int AdvanceDayInSession()
+    {
+        sessionDay = Mathf.Max(FirstDay, sessionDay + 1);
+        sessionInitialized = true;
+
+        if (sessionPersistEnabled)
+        {
+            PlayerPrefs.SetInt(DayKey, sessionDay);
+            PlayerPrefs.SetInt(IntroSeenKey, sessionIntroSeen ? 1 : 0);
+            PlayerPrefs.SetInt(BriefingDoneKey, sessionBriefingDone ? 1 : 0);
+            PlayerPrefs.SetInt(RadioHintSeenKey, sessionRadioHintSeen ? 1 : 0);
+            PlayerPrefs.Save();
+        }
+
+        return sessionDay;
+    }
+
+    // ------------------------------------------------------------ прочитанность
+
+    /// <summary>Текущие сутки сессии (работает без живого компонента).</summary>
+    public static int SessionDay => sessionDay;
+
+    /// <summary>Сутки, которые игрок уже посмотрел в разделе «Миссии».</summary>
+    public static int AcknowledgedDay => sessionAcknowledgedDay;
+
+    /// <summary>Брифинг командира уже отмечен прочитанным в этой сессии.</summary>
+    public static bool IsBriefingAcknowledged => sessionBriefingAcknowledged;
+
+    /// <summary>Игрок открыл «Миссии»: всё, что было новым, стало прочитанным.</summary>
+    public static void AcknowledgeMissionsOpened()
+    {
+        sessionAcknowledgedDay = sessionDay;
+        if (sessionBriefingDone) sessionBriefingAcknowledged = true;
+    }
+
+    /// <summary>Новый брифинг снова делает бейдж непрочитанным.</summary>
+    public static void MarkBriefingUnacknowledged()
+    {
+        sessionBriefingAcknowledged = false;
     }
 
     public void MarkIntroSeen()

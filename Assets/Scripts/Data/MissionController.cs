@@ -18,6 +18,12 @@ public class MissionController : MonoBehaviour
     [Tooltip("Пауза перед автоматическим дебрифингом, если после победы потерян последний борт и переключиться не на что.")]
     [SerializeField] private float victoryLossAutoDebriefDelay = 2.5f;
 
+    [Header("Поражение по бортам")]
+    [Tooltip("Провал, когда не осталось ни одного УДАРНОГО дрона (разведчик не в счёт). В обучении выключается TrainingManager-ом: там ударный борт заменяется автоматически.")]
+    public bool failWhenNoStrikeDrones = true;
+    [Tooltip("Задержка перед фиксацией поражения: последний ударный борт может уничтожить последнюю цель, и победа должна сработать раньше.")]
+    [SerializeField] private float strikeDepletedDefeatDelay = 2f;
+
     private MissionDefinition mission;
     private int destroyedTargets;
     private float startTime;
@@ -29,6 +35,7 @@ public class MissionController : MonoBehaviour
     private float settledElapsedTime = -1f;
     private float victoryHoldStartTime;
     private Coroutine autoDebriefRoutine;
+    private Coroutine strikeDefeatRoutine;
     private MissionVictoryPrompt victoryPrompt;
 
     public MissionDefinition Mission => mission;
@@ -76,6 +83,7 @@ public class MissionController : MonoBehaviour
         awaitingDebrief = false;
         settledElapsedTime = -1f;
         autoDebriefRoutine = null;
+        strikeDefeatRoutine = null;
         pendingTargetsDestroyed = 0;
     }
 
@@ -224,12 +232,89 @@ public class MissionController : MonoBehaviour
 
         if (mission == null || droneManager == null) return;
 
-        if (droneManager.GetAliveDronesCount() <= 0)
+        // Победа важнее поражения: если все цели уже уничтожены, а борт разбился
+        // в том же кадре, миссия должна быть засчитана как успех.
+        if (destroyedTargets >= mission.targetCount)
         {
-            // Единственный путь поражения по бортам: запись прогресса + Debrief.
-            // Панель краха не используется, чтобы не дублировать экран итогов.
-            EndMission(MissionResult.Failed);
+            CompleteMission(MissionResult.Success, destroyedTargets);
+            return;
         }
+
+        if (ShouldFailOnDroneLoss())
+        {
+            // Не фиксируем поражение мгновенно: даём директору миссии/детонации
+            // цели шанс завершить миссию победой в этом же или следующем кадре.
+            ScheduleStrikeDefeat();
+        }
+    }
+
+    // Условие поражения по бортам. Если в миссии есть ударные дроны — смотрим
+    // только на них (разведчик не может уничтожить технику). Иначе — прежнее
+    // поведение «не осталось ни одного борта вообще».
+    private bool ShouldFailOnDroneLoss()
+    {
+        if (droneManager == null) return false;
+
+        if (failWhenNoStrikeDrones && droneManager.StrikeSlotCount > 0)
+            return droneManager.AliveStrikeDronesCount <= 0;
+
+        return droneManager.GetAliveDronesCount() <= 0;
+    }
+
+    private void ScheduleStrikeDefeat()
+    {
+        if (isEnded || awaitingDebrief) return;
+        if (strikeDefeatRoutine != null) return;
+
+        strikeDefeatRoutine = StartCoroutine(StrikeDefeatAfterDelay());
+    }
+
+    // Пауза перед поражением на scaled-времени: Esc-пауза её морозит, а победа
+    // (последний борт уничтожил последнюю цель) успевает зафиксироваться первой.
+    private IEnumerator StrikeDefeatAfterDelay()
+    {
+        float delay = Mathf.Max(0.1f, strikeDepletedDefeatDelay);
+        float elapsed = 0f;
+
+        while (elapsed < delay)
+        {
+            if (isEnded || awaitingDebrief)
+            {
+                strikeDefeatRoutine = null;
+                yield break;
+            }
+
+            if (mission != null && destroyedTargets >= mission.targetCount)
+            {
+                strikeDefeatRoutine = null;
+                CompleteMission(MissionResult.Success, destroyedTargets);
+                yield break;
+            }
+
+            elapsed += Time.deltaTime;
+            yield return null;
+        }
+
+        strikeDefeatRoutine = null;
+
+        if (isEnded || awaitingDebrief) yield break;
+        if (mission != null && destroyedTargets >= mission.targetCount)
+        {
+            CompleteMission(MissionResult.Success, destroyedTargets);
+            yield break;
+        }
+        if (!ShouldFailOnDroneLoss()) yield break;
+
+        Debug.Log("[MissionController] Все ударные борта потеряны — поражение.");
+        EndMission(MissionResult.Failed);
+    }
+
+    private void CancelPendingStrikeDefeat()
+    {
+        if (strikeDefeatRoutine == null) return;
+
+        StopCoroutine(strikeDefeatRoutine);
+        strikeDefeatRoutine = null;
     }
 
     /// <summary>
@@ -274,6 +359,7 @@ public class MissionController : MonoBehaviour
         pendingTargetsDestroyed = Mathf.Max(0, targetsDestroyed);
         victoryHoldStartTime = Time.unscaledTime;
         settledElapsedTime = Mathf.Max(0f, Time.time - startTime);
+        CancelPendingStrikeDefeat();
 
         EnsureVictoryPrompt();
 
@@ -325,6 +411,7 @@ public class MissionController : MonoBehaviour
         isEnded = true;
         awaitingDebrief = false;
         CancelPendingAutoDebrief();
+        CancelPendingStrikeDefeat();
 
         // При подтверждении победы берём время, зафиксированное в момент победы,
         // а не время окончания свободного осмотра.

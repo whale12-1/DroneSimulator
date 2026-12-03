@@ -173,7 +173,7 @@ UI: `StoryClockHUD` (часы, см. §3.3) стоит первым сиблин
 API `BunkerTimeManager`: свойства `CurrentHour`, `CurrentMinute`, `TotalMinutesFromMidnight`, `FormattedTime`, `IsSleeping`; методы `SetTime(hour, minute)`, `AddMinutes(delta)` (переход `23:59 → 00:00`), `GetMinutesUntilMorning(morningHour = 6)` (`06:30 → 1410`, `02:15 → 225`, ровно `06:00 → 1440`), `SetSleeping(bool)`; события `OnMinuteChanged(hour, minute)` и `OnHourChanged(hour)`.
 
 * **Смена суток.** `absoluteMinutes` — монотонные игровые минуты от старта; индекс утра считается как `floor((absolute − 360) / 1440)`, и на каждом его приросте вызывается `BunkerStoryProgress.AdvanceDay()` **один раз**, поэтому игрок, дождавшийся `06:00` без сна, тоже проживает сутки. Во время сна автопереход подавлен (`IsSleeping`) — день двигает кровать, иначе было бы два `AdvanceDay` на одном переходе.
-* **Без сохранения.** Время не пишется в `PlayerPrefs`: `BunkerTimeManager.Awake()` → `ResetToStartTime()`, а `BunkerStoryProgress.persistProgress = false` держит `CurrentDay = 1`; каждый запуск `Boot → MainMenu → Bunker(main)` — `День 1, 06:00`.
+* **Без сохранения.** Время не пишется в `PlayerPrefs`: при первом входе в сессии `BunkerTimeManager` ставит `06:00`, а `BunkerStoryProgress.persistProgress = false` держит `CurrentDay = 1`; каждый запуск `Boot → MainMenu → Bunker(main)` — `День 1, 06:00`. **С 03.12.2026** состояние часов живёт в сессионной статике и двигается `BunkerTimeTicker` (см. §8): время идёт и в `PreparingDemo` / `FirstMission(Forest)`, а при возврате в бункер HUD показывает уже продвинувшиеся часы (сброс — только на новом запуске Play Mode/игры).
 * **HUD без `Update`.** `BunkerClockHUD` подписан на `OnMinuteChanged`/`OnDayPassed` и собирает строку только по событиям (раз в игровую минуту).
 
 Проверка (Play Mode 25.11.2026): старт `06:00` и HUD `ДЕНЬ 1  |  06:00`; `05:59 + 1 мин → 06:00` даёт `День 2`; сон с `06:30` прокручивает `1410` минут, фиксируется на `06:00`, подпись `День 2 — 06:00`, управление возвращается, HUD `ДЕНЬ 2  |  06:00`; консоль — 0 ошибок.
@@ -462,6 +462,31 @@ API `BunkerTimeManager`: свойства `CurrentHour`, `CurrentMinute`, `Total
 * `TrainingManager.DestroyOrphanRootVfx()` в `TransitionToChapter` удаляет корневые объекты `*(Clone)` с `ParticleSystem` (дочерние эффекты дронов и `Canvas` не затрагиваются).
 
 **Проверка (Play Mode):** `WildFire` не создаётся; `BigExplosion(Clone)` самоудаляется; после уничтожения 1 модуля — ровно **один** клон `VFX_Fire_01_Medium_Smoke` (11 систем, 129 частиц) на танке; после перехода главы корневых VFX-клонов **0**; огня у стены нет.
+
+---
+
+## 8. Этап 2 QA: Mission HUD, часы бункера, огонь и стиль (03.12.2026)
+
+| Область | Изменение |
+|---|---|
+| `PreparingDemo`, `FirstMission(Forest)` | новый тактический `MissionHUD` (`Assets/Scripts/UI/MissionHud.cs`) — нижняя панель 16…62 px, канвас собирается в рантайме (`ScaleWithScreenSize 1920×1080, match 0.5`); дроны / задача / таймер; скрывается на паузе, дебрифе, переходах и затемнениях |
+| `PreparingDemo` | титр главы: `FadeText` 56 pt + линия `#DB143D`; субтитры в обёртке `SubtitlePanel` (плашка + подпись `РАДИОСВЯЗЬ`); у целей `generator` / `potujnojet` / танк появился `wreckFireVFX` (горящие обломки) |
+| `FirstMission(Forest)` | субтитры в `SubtitlePanel`; у `Himers`/`btrWithCopeCage` исправлены `WheelRotator` (явный `hull`, чужое колесо убрано); поражение при потере всех ударных бортов (см. `05` §25.1) |
+| `Boot` | экран загрузки в стиле бункера: плашка 520×220, `ЗАГРУЗКА`, подпись, полоса прогресса `Image.filled` |
+| Сквозное | часы бункера идут в миссиях (`BunkerTimeTicker`), день/время корректно возвращаются в `Bunker(main)`; плашка победы переведена на Canvas+TMP |
+
+---
+
+## 9. Этап 3 QA: субтитры, отклик по попаданиям и шторка загрузки (04.12.2026)
+
+| Сцена / система | Что исправлено |
+|---|---|
+| `PreparingDemo`, `FirstMission(Forest)` | `SubtitlePanel/SubtitleText` был **выключен в сцене** (`m_IsActive: 0`): скрипты включали только контейнер, а `SetActive(true)` на родителе не включает детей — поэтому плашка «РАДИОСВЯЗЬ» висела пустой. Теперь `SubtitleText` активен в сцене, а `TrainingManager.SetSubtitlePanelActive` и `AmbushMissionDirector.ShowSubtitle` явно включают и текст (и очищают его при скрытии) |
+| `PreparingDemo`, `FirstMission(Forest)` | `SubtitlePanel` поднят по иерархии, чтобы плашка не рисовалась поверх модалок: `PreparingDemo` — сиблинг **1** (`InstructionText → SubtitlePanel → ScreenFader → DebriefPanel → PausePanel → CrashPanel → SettingsPanel`), `FirstMission` — сиблинг **0** (`SubtitlePanel → PausePanel → DebriefPanel → SettingsPanel`) |
+| `PreparingDemo`, `FirstMission(Forest)` | Контейнер субтитров **выключен на старте сцены** (`m_IsActive: 0`) — пустой чёрный прямоугольник не появляется до первого реального сообщения |
+| `FirstMission(Forest)` | `AmbushMissionDirector` даёт отклик на попадание: `ПОПАДАНИЕ · БТР · прочность 60 %` (и то же для РСЗО); процент зажат в `1…99`, кулдаун 2.5 с, сценарные реплики не перебиваются |
+| `FirstMission(Forest)` | `btrWithCopeCage` и `Himers` получили `wreckFireVFX = VFX_Fire_01_Medium_Smoke` (`wreckBurnScale 1.10`, `wreckBurnOffset (0, 0.9, 0)`, `wreckBurnLifetime 14`) — подбитая техника горит так же, как цели в `PreparingDemo` |
+| `Boot` / переходы | Экран загрузки (`SceneLoader`; сама сцена `Boot.unity` **не менялась**): мгновенная непрозрачная шторка до `LoadSceneAsync`, непрозрачность на всю загрузку и кадр активации, выдержка 0.9 с после активации, затем fade-out 0.2 с; приоритет `sortingOrder = 30000` |
 
 
 

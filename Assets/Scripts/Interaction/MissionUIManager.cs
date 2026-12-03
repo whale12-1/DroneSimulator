@@ -6,6 +6,13 @@ public class MissionUIManager : MonoBehaviour
 {
     public static bool IsHudHidden { get; private set; }
 
+    /// <summary>
+    /// HUD миссии скрыт/показан. Подписчики (MissionHud) применяют видимость в
+    /// том же кадре, а не в LateUpdate — иначе панель на один кадр оказывалась
+    /// поверх открытой паузы (её Canvas имеет больший sortingOrder).
+    /// </summary>
+    public static event System.Action<bool> HudVisibilityChanged;
+
     [SerializeField] private GameObject instructionText;
     [SerializeField] private GameObject pausePanel;
     [SerializeField] private GameObject crashPanel;
@@ -228,10 +235,14 @@ public class MissionUIManager : MonoBehaviour
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
 
-        // Рестарт должен перезапускать текущую миссию, а не всегда обучение.
+        // Рестарт должен перезапускать текущую миссию, а не всегда обучение:
+        // сначала контекст выбранной миссии, затем активная сцена (прямой запуск
+        // из редактора), и только потом — обучение как последний фолбэк.
         string sceneName = MissionContext.Current != null && !string.IsNullOrEmpty(MissionContext.Current.sceneName)
             ? MissionContext.Current.sceneName
-            : "PreparingDemo";
+            : UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+
+        if (string.IsNullOrEmpty(sceneName)) sceneName = "PreparingDemo";
 
         if (GameStateMachine.CanTransitionTo(GameState.Loading))
             GameStateMachine.TransitionTo(GameState.Loading);
@@ -348,9 +359,16 @@ public class MissionUIManager : MonoBehaviour
             Cursor.visible = true;
     }
 
-    private void SetHudVisible(bool visible)
+    /// <summary>
+    /// Скрывает/показывает игровой HUD миссии. Публичный вход для переходов
+    /// между главами обучения и баннеров: IMGUI-элементы (ReconHUD/StrikeHUD)
+    /// читают MissionUIManager.IsHudHidden и в это время не рисуются.
+    /// </summary>
+    public void SetHudVisible(bool visible)
     {
         IsHudHidden = !visible;
         if (instructionText != null) instructionText.SetActive(visible);
+
+        HudVisibilityChanged?.Invoke(visible);
     }
 }

@@ -2,7 +2,7 @@ using UnityEngine;
 
 public class TrainingGate : MonoBehaviour
 {
-    // ����������� �������, ����� �������� �������� ��� �� ���� �����������
+    // Событие пролёта кольца: обучение считает прогресс полосы препятствий.
     public static event System.Action<TrainingGate> OnGatePassed;
 
     private Color originalColor = Color.white;

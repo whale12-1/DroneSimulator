@@ -1,18 +1,19 @@
+using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.UI;
 
 /// <summary>
 /// Ненавязчивая плашка «миссия выполнена» для свободного осмотра после победы.
 ///
 /// Создаётся в рантайме из MissionController (EnsureVictoryPrompt), поэтому сцена
-/// не требует ручной привязки. Рисуется в стиле остальных IMGUI-элементов проекта
-/// (MissionHud / ReconHUD / StrikeHUD): палитра UIColorPalette, масштаб и прозрачность
-/// HUD из HudStyleService, шрифт субтитров из настроек.
+/// не требует ручной привязки. Рисуется на собственном Canvas в стиле бункера
+/// (тёмная пластина, тонкая рамка, зелёный акцент, TMP LiberationSans SDF):
+/// раньше это был IMGUI с системным шрифтом, который выбивался из общего UI.
 ///
 /// Плашка сама читает клавишу перехода (Esc / Enter), чтобы миссия могла быть
 /// завершена даже в сцене без MissionUIManager. MissionUIManager дополнительно
 /// перехватывает Esc в этом состоянии, чтобы не открывать обычную паузу.
-/// </summary>
 public class MissionVictoryPrompt : MonoBehaviour
 {
     [SerializeField] private MissionController missionController;
@@ -20,10 +21,7 @@ public class MissionVictoryPrompt : MonoBehaviour
     [Header("Раскладка")]
     [SerializeField] private float topOffset = 64f;
     [SerializeField] private float panelWidth = 640f;
-    [SerializeField] private float padding = 12f;
-    [SerializeField] private float innerLeftPadding = 16f;
-    [SerializeField] private float accentBarWidth = 5f;
-    [SerializeField] private float rowGap = 2f;
+    [SerializeField] private float panelHeight = 92f;
 
     [Header("Появление")]
     [Tooltip("Пауза после победы, прежде чем плашка начнёт появляться.")]
@@ -31,24 +29,14 @@ public class MissionVictoryPrompt : MonoBehaviour
     [Tooltip("Длительность плавного появления плашки.")]
     [SerializeField] private float fadeDuration = 0.45f;
 
-    [Header("Цвета")]
-    [SerializeField] private Color panelColor = UIColorPalette.PanelBackground;
-    [SerializeField] private Color headerColor = UIColorPalette.PanelHeader;
-    [SerializeField] private Color accentColor = UIColorPalette.Success;
-    [SerializeField] private Color titleColor = UIColorPalette.Success;
-    [SerializeField] private Color hintColor = UIColorPalette.TextPrimary;
-    [SerializeField] private Color dividerColor = UIColorPalette.Divider;
-
     private const string TitleText = "МИССИЯ ВЫПОЛНЕНА";
     private const string HintText = "Нажмите [Esc] для перехода к разбору";
     private const string AutoDebriefText = "Борт потерян — переход к разбору...";
 
-    private Texture2D pixel;
-    private GUIStyle titleStyle;
-    private GUIStyle hintStyle;
-    private int styledTitleSize;
-    private int styledHintSize;
+    private CanvasGroup group;
+    private TMP_Text hintLabel;
     private float nextResolveTime;
+    private bool built;
 
     /// <summary>Привязка из MissionController сразу после создания компонента.</summary>
     public void Bind(MissionController controller)
@@ -58,17 +46,8 @@ public class MissionVictoryPrompt : MonoBehaviour
 
     private void Awake()
     {
-        pixel = new Texture2D(1, 1);
-        pixel.SetPixel(0, 0, Color.white);
-        pixel.Apply();
-    }
-
-    private void OnDestroy()
-    {
-        if (pixel == null) return;
-
-        if (Application.isPlaying) Destroy(pixel);
-        else DestroyImmediate(pixel);
+        Build();
+        if (group != null) group.alpha = 0f;
     }
 
     private void Update()
@@ -90,6 +69,27 @@ public class MissionVictoryPrompt : MonoBehaviour
         if (confirm) missionController.ConfirmDebrief();
     }
 
+    private void LateUpdate()
+    {
+        ResolveController();
+        if (group == null) return;
+
+        bool show = missionController != null
+                    && missionController.IsAwaitingDebrief
+                    && GameStateMachine.Current == GameState.Gameplay
+                    && !MissionUIManager.IsHudHidden
+                    && (SceneLoader.Instance == null || !SceneLoader.Instance.IsLoading);
+
+        float fade = show
+            ? Mathf.Clamp01((missionController.VictoryHoldTime - appearanceDelay) / Mathf.Max(0.01f, fadeDuration))
+            : 0f;
+
+        group.alpha = fade;
+
+        if (fade > 0.001f && hintLabel != null)
+            hintLabel.text = missionController.AutoDebriefPending ? AutoDebriefText : HintText;
+    }
+
     private void ResolveController()
     {
         if (missionController != null) return;
@@ -99,121 +99,132 @@ public class MissionVictoryPrompt : MonoBehaviour
         missionController = FindAnyObjectByType<MissionController>();
     }
 
-    private void OnGUI()
+    // ------------------------------------------------------------ сборка UI
+
+    private void Build()
     {
-        ResolveController();
-        if (missionController == null || !missionController.IsAwaitingDebrief) return;
-        if (MissionUIManager.IsHudHidden) return;
-        if (GameStateMachine.Current != GameState.Gameplay) return;
-        if (SceneLoader.Instance != null && SceneLoader.Instance.IsLoading) return;
+        if (built) return;
+        built = true;
 
-        float fade = Mathf.Clamp01((missionController.VictoryHoldTime - appearanceDelay) / Mathf.Max(0.01f, fadeDuration));
-        if (fade <= 0.001f) return;
+        // Canvas — на дочернем объекте: у MissionManager обычный Transform,
+        // а Canvas требует RectTransform (в рантайме Transform не подменяется).
+        GameObject canvasGo = new GameObject("VictoryPromptCanvas", typeof(RectTransform));
+        canvasGo.transform.SetParent(transform, false);
+        RectTransform canvasTransform = (RectTransform)canvasGo.transform;
 
-        EnsureStyles();
+        Canvas canvas = canvasGo.AddComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = 55;
 
-        // Плашка живёт поверх HUD (меньше depth — выше слой IMGUI).
-        int previousDepth = GUI.depth;
-        GUI.depth = -20;
+        CanvasScaler scaler = canvasGo.AddComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920f, 1080f);
+        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+        scaler.matchWidthOrHeight = 0.5f;
 
-        Matrix4x4 previousMatrix = HudStyleService.Begin();
+        group = canvasGo.AddComponent<CanvasGroup>();
+        group.blocksRaycasts = false;
+        group.interactable = false;
+        group.alpha = 0f;
 
-        float titleHeight = styledTitleSize + 6f;
-        float hintHeight = styledHintSize + 6f;
-        float panelHeight = padding * 2f + titleHeight + rowGap + hintHeight;
+        RectTransform panel = CreateRect("Panel", canvasTransform);
+        panel.anchorMin = new Vector2(0.5f, 1f);
+        panel.anchorMax = new Vector2(0.5f, 1f);
+        panel.pivot = new Vector2(0.5f, 1f);
+        panel.anchoredPosition = new Vector2(0f, -Mathf.Max(8f, topOffset));
+        panel.sizeDelta = new Vector2(panelWidth, panelHeight);
 
-        float width = Mathf.Min(panelWidth, Mathf.Max(240f, Screen.width - 40f));
-        float x = (Screen.width - width) * 0.5f;
-        float y = Mathf.Clamp(topOffset, 8f, Mathf.Max(8f, Screen.height - panelHeight - 8f));
+        Image plate = CreateImage(panel, "Plate", new Color(0.045f, 0.05f, 0.055f, 0.93f));
+        Stretch(plate.rectTransform);
 
-        Rect panel = new Rect(x, y, width, panelHeight);
+        Image accent = CreateImage(panel, "Accent", new Color(0.55f, 0.72f, 0.45f, 1f));
+        RectTransform accentRect = accent.rectTransform;
+        accentRect.anchorMin = new Vector2(0f, 0f);
+        accentRect.anchorMax = new Vector2(0f, 1f);
+        accentRect.pivot = new Vector2(0f, 0.5f);
+        accentRect.offsetMin = Vector2.zero;
+        accentRect.offsetMax = new Vector2(3f, 0f);
 
-        DrawRect(panel, WithFade(HudStyleService.ApplyAlpha(panelColor), fade));
-        DrawRect(new Rect(panel.x, panel.y, panel.width, titleHeight + padding), WithFade(HudStyleService.ApplyAlpha(headerColor), fade));
-        DrawRect(new Rect(panel.x, panel.y, accentBarWidth, panel.height), WithFade(HudStyleService.ApplyAlpha(accentColor), fade));
-        DrawRect(new Rect(panel.x, panel.y, panel.width, 1f), WithFade(HudStyleService.ApplyAlpha(dividerColor), fade));
-        DrawRect(new Rect(panel.x, panel.yMax - 1f, panel.width, 1f), WithFade(HudStyleService.ApplyAlpha(dividerColor), fade));
+        Image border = CreateImage(panel, "BorderTop", new Color(1f, 1f, 1f, 0.16f));
+        RectTransform br = border.rectTransform;
+        br.anchorMin = new Vector2(0f, 1f);
+        br.anchorMax = new Vector2(1f, 1f);
+        br.pivot = new Vector2(0.5f, 1f);
+        br.sizeDelta = new Vector2(0f, 1f);
+        br.anchoredPosition = Vector2.zero;
 
-        float textX = panel.x + accentBarWidth + innerLeftPadding;
-        float textWidth = Mathf.Max(40f, panel.width - accentBarWidth - innerLeftPadding * 2f);
+        Image borderBottom = CreateImage(panel, "BorderBottom", new Color(1f, 1f, 1f, 0.16f));
+        RectTransform bbr = borderBottom.rectTransform;
+        bbr.anchorMin = new Vector2(0f, 0f);
+        bbr.anchorMax = new Vector2(1f, 0f);
+        bbr.pivot = new Vector2(0.5f, 0f);
+        bbr.sizeDelta = new Vector2(0f, 1f);
+        bbr.anchoredPosition = Vector2.zero;
 
-        Rect titleRect = new Rect(textX, panel.y + padding, textWidth, titleHeight);
-        Rect hintRect = new Rect(textX, titleRect.yMax + rowGap, textWidth, hintHeight);
+        TMP_Text title = CreateText(panel, "Title", 20f, new Color(0.55f, 0.72f, 0.45f, 1f), FontStyles.Bold);
+        title.text = TitleText;
+        RectTransform titleRect = title.rectTransform;
+        titleRect.anchorMin = new Vector2(0f, 1f);
+        titleRect.anchorMax = new Vector2(1f, 1f);
+        titleRect.pivot = new Vector2(0.5f, 1f);
+        titleRect.anchoredPosition = new Vector2(0f, -14f);
+        titleRect.sizeDelta = new Vector2(-48f, 24f);
 
-        string hint = missionController.AutoDebriefPending ? AutoDebriefText : HintText;
-
-        DrawLabel(titleRect, TitleText, titleStyle, titleColor, fade);
-        DrawLabel(hintRect, hint, hintStyle, hintColor, fade);
-
-        HudStyleService.End(previousMatrix);
-        GUI.depth = previousDepth;
+        hintLabel = CreateText(panel, "Hint", 14f, new Color(1f, 1f, 1f, 0.85f), FontStyles.Normal);
+        hintLabel.text = HintText;
+        RectTransform hintRect = hintLabel.rectTransform;
+        hintRect.anchorMin = new Vector2(0f, 1f);
+        hintRect.anchorMax = new Vector2(1f, 1f);
+        hintRect.pivot = new Vector2(0.5f, 1f);
+        hintRect.anchoredPosition = new Vector2(0f, -44f);
+        hintRect.sizeDelta = new Vector2(-48f, 20f);
     }
 
-    private void EnsureStyles()
+    private static RectTransform CreateRect(string name, Transform parent)
     {
-        int titleSize = ResolveTitleFontSize();
-        int hintSize = Mathf.Clamp(Mathf.RoundToInt(titleSize * 0.7f), 10, 24);
-
-        if (titleStyle != null && styledTitleSize == titleSize && styledHintSize == hintSize) return;
-
-        styledTitleSize = titleSize;
-        styledHintSize = hintSize;
-
-        titleStyle = new GUIStyle
-        {
-            fontSize = titleSize,
-            fontStyle = FontStyle.Bold,
-            alignment = TextAnchor.MiddleLeft
-        };
-        titleStyle.normal.textColor = Color.white;
-
-        hintStyle = new GUIStyle
-        {
-            fontSize = hintSize,
-            fontStyle = FontStyle.Normal,
-            alignment = TextAnchor.MiddleLeft
-        };
-        hintStyle.normal.textColor = Color.white;
+        GameObject go = new GameObject(name, typeof(RectTransform));
+        RectTransform rect = (RectTransform)go.transform;
+        rect.SetParent(parent, false);
+        return rect;
     }
 
-    // Размер берём из настроек субтитров: плашка остаётся читаемой при любом разрешении.
-    private static int ResolveTitleFontSize()
+    private static Image CreateImage(RectTransform parent, string name, Color color)
     {
-        SettingsService service = SettingsService.Instance;
-        int size = 20;
+        GameObject go = new GameObject(name, typeof(RectTransform));
+        RectTransform rect = (RectTransform)go.transform;
+        rect.SetParent(parent, false);
 
-        if (service != null && service.Data != null && service.Data.gameplay != null)
-            size = service.Data.gameplay.subtitleFontSize;
-
-        return Mathf.Clamp(size, 14, 32);
+        Image image = go.AddComponent<Image>();
+        image.color = color;
+        image.raycastTarget = false;
+        return image;
     }
 
-    private void DrawLabel(Rect rect, string text, GUIStyle style, Color color, float fade)
+    private static TMP_Text CreateText(RectTransform parent, string name, float size, Color color, FontStyles style)
     {
-        Color previous = GUI.color;
+        GameObject go = new GameObject(name, typeof(RectTransform));
+        RectTransform rect = (RectTransform)go.transform;
+        rect.SetParent(parent, false);
 
-        GUI.color = new Color(0f, 0f, 0f, 0.7f * fade);
-        GUI.Label(new Rect(rect.x + 1.5f, rect.y + 1.5f, rect.width, rect.height), text, style);
+        TextMeshProUGUI text = go.AddComponent<TextMeshProUGUI>();
+        if (TMP_Settings.defaultFontAsset != null) text.font = TMP_Settings.defaultFontAsset;
 
-        GUI.color = new Color(color.r, color.g, color.b, color.a * fade);
-        GUI.Label(rect, text, style);
+        text.fontSize = size;
+        text.fontStyle = style;
+        text.color = color;
+        text.alignment = TextAlignmentOptions.MidlineLeft;
+        text.textWrappingMode = TextWrappingModes.NoWrap;
+        text.characterSpacing = 1.2f;
+        text.raycastTarget = false;
 
-        GUI.color = previous;
+        return text;
     }
 
-    private void DrawRect(Rect rect, Color color)
+    private static void Stretch(RectTransform rect)
     {
-        if (pixel == null) return;
-
-        Color previous = GUI.color;
-        GUI.color = color;
-        GUI.DrawTexture(rect, pixel);
-        GUI.color = previous;
-    }
-
-    private static Color WithFade(Color color, float fade)
-    {
-        color.a *= Mathf.Clamp01(fade);
-        return color;
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
     }
 }

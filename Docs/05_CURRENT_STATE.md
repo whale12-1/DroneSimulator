@@ -95,9 +95,9 @@
 
 | # | Проблема | Где | Комментарий |
 |---|---|---|---|
-| 1 | **Рестарт миссии всегда грузит обучение** | `MissionUIManager.cs:87` | `LoadAsync("PreparingDemo")` вместо `MissionContext.Current.sceneName` |
-| 2 | **Битые кодировки (невалидный UTF-8)** — 7 файлов | `TrainingGate.cs`, `NIghtVisionController.cs`, `HimarsStrike.cs`, `TargetPingSystem.cs`, `VehicleDust.cs`, `WheelRotator.cs`, `ScreenFader.cs` | Русские комментарии и часть `[Header]`-строк нечитаемы; риск дальнейшей порчи при пересохранении |
-| 3 | **Двойное кодирование (mojibake)** | `DamageSystem.cs`, `VehicleSmartAI.cs` | Комментарии вида `РЎРµРЅСЃРѕСЂС‹`; файлы валидны как UTF-8, но текст уже потерян |
+| 1 | ~~**Рестарт миссии всегда грузит обучение**~~ — ✅ **закрыто 03.12.2026** | `MissionUIManager.RestartMission`, `DebriefController.RetryMission` | грузят `MissionContext.Current.sceneName`, фолбэк — активная сцена; проверено: поражение в `FirstMission(Forest)` → «Повторить» → снова `FirstMission(Forest)` (см. §25.1) |
+| 2 | ~~**Битые кодировки (невалидный UTF-8)**~~ — ✅ **закрыто 03.12.2026** | `TrainingGate.cs`, `NIghtVisionController.cs`, `HimarsStrike.cs`, `TargetPingSystem.cs`, `VehicleDust.cs`, `WheelRotator.cs`, `ScreenFader.cs` | все файлы валидны как UTF-8; оставшиеся `U+FFFD` в `NIghtVisionController` (15 строк) и комментарий `TrainingGate` переписаны по-русски |
+| 3 | ~~**Двойное кодирование (mojibake)**~~ — ✅ **закрыто 03.12.2026** | `DamageSystem.cs`, `VehicleSmartAI.cs` | `U+FFFD` в скриптах не осталось (проверено поиском по `Assets/Scripts`) |
 
 > Исправлено 22.11.2026 (настройки, Группа A): инверсия `MotionBlur` + нулевая интенсивность (`PostFxRouter.ApplyMotionBlur`), сброс `windowMode` миграцией (`SettingsData.version` = 3 vs 2), мёртвые категорийные громкости (нет `MainMixer`), неработающий `duckOnMenus`, подсказка «Встать [Пробел]» при выключенных подсказках, счётчик FPS в меню, лимит FPS при включённом VSync, `ApplyHeavy` на каждом тике слайдеров. Подробности — §7.
 >
@@ -135,9 +135,9 @@
 | 26 | `Bootstrapper.missionRegistry` — поле без использования | `Bootstrapper.cs:6` |
 | 27 | `MainMenuController.registry` нужен только для логов — **частично закрыто 22.11.2026**: недостижимый `OnBackFromMissions()` удалён | `MainMenuController.cs` |
 | 28 | ~~`MissionSelectPanel` в `MainMenu` — мёртвый UI~~ — ✅ **закрыто 22.11.2026**: инстанс удалён из сцены | сцена `MainMenu.unity` |
-| 29 | Подробные `Debug.Log` в рабочих путях | `ChairInteractable.cs:50,71,78,81,99`, `DroneManager`, `VehicleSmartAI` |
+| 29 | ~~Подробные `Debug.Log` в рабочих путях~~ — ✅ частично закрыто 03.12.2026: `ChairInteractable` очищен | `ChairInteractable`, `DroneManager`, `VehicleSmartAI` |
 | 30 | `VehicleSmartAI` рисует `Debug.DrawRay` каждый кадр | `VehicleSmartAI.cs:167-168` |
-| 31 | `TrainingManager` удаляет все `ParticleSystem` вне Canvas и глушит аудио при смене главы | `TrainingManager.cs:185-195` |
+| 31 | ~~`TrainingManager` удаляет все `ParticleSystem` вне Canvas и глушит аудио при смене главы~~ — ✅ закрыто: чистка точечная (`CleanupChapter` + `WreckBurnVfx.DestroyAll`) | `TrainingManager.cs` |
 | 32 | `PlayerInteractionDetector` — raycast каждый кадр без троттлинга | `PlayerInteractionDetector.cs:11-35` |
 | 33 | ~~Кнопки магазина/карты миссий открывают пустые окна~~ — ✅ **закрыто 03.12.2026**: мёртвые окна и методы удалены | `InteractionUIController.cs` |
 | 34 | `Mission3.asset` — пустой недостижимый ассет | `Resources/Missions/Mission3.asset` |
@@ -1209,3 +1209,155 @@ Play Mode (03.12.2026): `Boot → MainMenu` (FSM `MainMenu`), `Play → Bunker(m
 Не тронуто: `ProjectSettings/ProjectSettings.asset` (Graphics API), `Packages/*`, `ProgressPolicy.PersistProgress = false`, `FpsCounterHud`, свет/тени `Bunker(main)`, шрифты `ComputerOS`, физика дронов, аудиосистема, префабы и модели, `Tools/`. Побочная правка TMP-атласа `LiberationSans SDF - Fallback.asset` откачена через git.
 
 **Замеченные баги (не правились, вне задачи):** `MissionUIManager.RestartMission()` всегда грузит `PreparingDemo`; `ChairInteractable` пишет 5 отладочных `Debug.Log` на посадку/вставание.
+
+---
+
+## 25. Этап 2 QA: исправления, Mission HUD, часы бункера и единый стиль (03.12.2026)
+
+Полный QA-аудит пяти сцен перед демо-релизом. Все правки проверены в Play Mode; временные скриншоты (`Temp/QA_Stage2/`) удалены.
+
+### 25.1 Закрытые баги
+
+| Приоритет | Баг | Решение |
+|---|---|---|
+| **P0** | `FirstMission(Forest)`: потеря всех ударных дронов не давала поражения (софтлок — оставался разведчик) | `DroneManager.StrikeSlotCount / AliveStrikeDronesCount / StrikeDronesDepleted`; `MissionController.ShouldFailOnDroneLoss()` + задержка `strikeDepletedDefeatDelay = 2 с` (scaled). Проверено: 4 ударных уничтожены → `Debrief` c `Failed` ≤ 2 с |
+| **P0** | Краевой случай: последний ударный уничтожает последнюю цель — поражение не должно перебивать победу | В корутине поражения и в `LateUpdate` сначала проверяется `destroyedTargets >= targetCount` → `CompleteMission(Success)`; `CancelPendingStrikeDefeat()` при фиксации победы. Проверено: 2/2 цели + 0 ударных → `awaitingDebrief = true`, `ConfirmDebrief()` → `Success` |
+| **P1** | `PreparingDemo`: рамка захвата (IMGUI `ReconHUD`) рисовалась поверх титра «ГЛАВА 2» | `TrainingManager.TransitionToChapter` скрывает HUD (`MissionUIManager.SetHudVisible(false)`) и сбрасывает лок; `ReconHUD`/`StrikeHUD` делают ранний `return` при `IsHudHidden`, `ScreenFader.IsFading`, `TrainingManager.IsTransitioning` |
+| **P1** | Слабый огонь после тарана, «призрачное» горение | `WreckBurnVfx` (новый): огонь `VFX_Fire_01_Medium_Smoke` + дым на обломке, lifetime 14 с; `VehicleHealth.wreckFireVFX/wreckSmokeVFX/wreckBurnScale/wreckBurnOffset`. `TrainingManager` перед сменой главы вызывает `WreckBurnVfx.DestroyAll()`; orphan-чистка теперь видит `ParticleSystem` в детях клона |
+| **P1** | Бейдж «непрочитано» повторно загорался после возврата из миссии | `BunkerStoryProgress`: сессионные `AcknowledgedDay / IsBriefingAcknowledged / AcknowledgeMissionsOpened() / MarkBriefingUnacknowledged()`; `DesktopIconBadge` работает через них. Проверено: новый день → бейдж горит, открытие «Миссий» → гаснет, повторная активация не зажигает |
+| **P1** | Рестарт без `MissionContext` уводил в обучение | `MissionUIManager.RestartMission` и `DebriefController.RetryMission`: фолбэк на `SceneManager.GetActiveScene().name` |
+| **P2** | 6 отладочных `Debug.Log` в `ChairInteractable` | удалены |
+| **P2** | Варнинг колеса `[Himers] … $wheel3 не принадлежит 'Himers'`; у обоих `WheelRotator` пустой `hull` | в сцене убран чужой элемент `Himers.wheels` (2 своих колеса), `hull` назначен явно (`Himers`, `btrWithCopeCage`) |
+| **P2** | Варнинги `Setting linear/angular velocity of a kinematic body…` | `VehicleHealth.DisableVehicleMovement` пишет скорость только для не-kinematic тела |
+| **P2** | Варнинг `Sub-emitters may not use stop actions` | `BigExplosion/Debris`: `Stop Action = None` (остальные системы по-прежнему `Destroy`) |
+| **P2** | `U+FFFD` в `[Header]`/`Debug.LogError` | переписаны `NIghtVisionController` (15 строк) и комментарий `TrainingGate` |
+| — | `Object_8` (convex MeshCollider танка, 15 342 трис) | **оставлен**: предупреждение импорта не влияет на геймплей; перевод в non-convex меняет столкновения таранящего дрона |
+| — | Шейдеры деревьев террейна `Nature/Soft Occlusion` | оставлено (правка меняет внешний вид сцены), документировано |
+
+### 25.2 Часы бункера идут между сценами
+
+`BunkerTimeManager` переведён на **сессионную статику** (`sessionAbsoluteMinutes`, `sessionAccumulator`, `sessionMorningIndex`, `sessionSleeping`) + `BunkerTimeTicker` (`DontDestroyOnLoad`, создаётся один раз через `RuntimeInitializeOnLoadMethod.BeforeSceneLoad`). Тикер двигает часы в `Bunker(main)`, `PreparingDemo` и `FirstMission(Forest)`.
+
+| Правило | Реализация |
+|---|---|
+| Пауза | `CanTimeRun()`: `Time.timeScale > 0`; `Time.deltaTime = 0` на паузе |
+| Boot / MainMenu / Loading | эти состояния FSM исключены из тиканья |
+| Сон | `SetSleeping(true)` останавливает тикер, кровать перематывает время через `SetTime` (без двойного хода) |
+| Смена суток | `BunkerStoryProgress.AdvanceDayInSession()` ровно один раз на переход через `morningHour` (в т.ч. во время миссии) |
+| Полночь | монотонные минуты, часы = `absolute % 1440` |
+| Новый запуск | `[RuntimeInitializeOnLoadMethod(SubsystemRegistration)] ResetSessionState()` → 06:00, день 1 |
+| Возврат в бункер | `Awake()` **не** сбрасывает время: `sessionInitialized` уже true → HUD и часы рабочего стола показывают актуальное значение |
+| События HUD | статические `SessionMinuteChanged / SessionHourChanged` переизлучаются в `OnMinuteChanged / OnHourChanged` |
+
+**Проверка (Play Mode, 03.12.2026):** в бункере `05:58` (день 1) → уход в `PreparingDemo` → в миссии `06:07`, **день 2** (переход через 06:00 отработал) → возврат в бункер: `BunkerTimeManager.FormattedTime = 06:25`, HUD `ДЕНЬ 2  |  06:25`. Пауза (`Esc`): время стоит (06:36 → 06:36), `timeScale = 0`.
+
+### 25.3 Mission HUD (`Assets/Scripts/UI/MissionHud.cs`)
+
+| Параметр | Значение |
+|---|---|
+| Канвас | рантайм-объект `MissionHUDCanvas`, ScreenSpaceOverlay, `sortingOrder 50`, `CanvasScaler ScaleWithScreenSize 1920×1080, match 0.5` |
+| Панель | нижняя кромка **16 px**, высота **46 px**, отступы по 16 px; фон `TacticalUITheme.PanelFill α0.90`, рамка 1 px, акцент `#DB143D` 3 px, разделители 1 px |
+| Типографика | TMP `LiberationSans SDF`, подписи 11 pt `α0.45` (`ДРОНЫ`, `ЗАДАЧА`, `ВРЕМЯ`), значения 15 pt; `raycastTarget = false`, без GraphicRaycaster |
+| Данные | `DroneManager` (ударные/активный борт), `TrainingManager` (глава, шаг, кольца/модули) или `MissionController` + `AmbushMissionDirector` (цели/фаза), `MissionController.ElapsedTime` |
+| Акценты | красный — остался последний ударный борт; зелёный `StatusCompleted` — задача выполнена |
+| Скрытие | `MissionUIManager.IsHudHidden / IsModalOpen`, не `Gameplay`, `IsAwaitingDebrief`, `ScreenFader.IsFading`, `SceneLoader.IsLoading`, `TrainingManager.IsTransitioning` |
+| Производительность | строки пересобираются только при изменении значений, таймер — раз в секунду; на кадр аллокаций нет |
+
+Проверено: панель `x 16…1904, y 16…62` при 1080p; субтитры `y 150…260`, титр главы — центр, `InstructionText` — верх справа; пересечений нет (при 720p панель масштабируется до ≈41 px сверху, субтитры остаются на 150 px).
+
+### 25.4 Единый стиль UI и субтитров
+
+| Сцена | Элемент | Что сделано |
+|---|---|---|
+| `PreparingDemo`, `FirstMission(Forest)` | субтитры | обёртка `SubtitlePanel` (1200×110, `y = 150`): плашка `PanelFill α0.90`, рамка 1 px, акцент `#DB143D` 3 px, подпись `РАДИОСВЯЗЬ` 11 pt `α0.45`, строка TMP 22 pt `LiberationSans SDF` + `Outline 1.5`; скрипты включают/выключают контейнер целиком (`TrainingManager.subtitlePanel`, `AmbushMissionDirector.subtitlePanel`) |
+| `PreparingDemo` | титр главы | `FadeText` 56 pt, `characterSpacing 6`, по центру + линия `#DB143D` 420×3 под заголовком (внутри того же `CanvasGroup`) |
+| `Boot` / переходы | экран загрузки | плашка 520×220, рамка, акцент, `ЗАГРУЗКА` 30 pt, подпись `ПОДГОТОВКА ОПЕРАЦИИ` 11 pt, полоса прогресса (`Image.filled`, `SceneLoader.loadingProgressFill`), плавное появление/скрытие 0.2 с |
+| обе миссии | плашка победы | `MissionVictoryPrompt` переведён с IMGUI (системный шрифт) на Canvas+TMP: тёмная пластина 640×92, зелёный акцент, `МИССИЯ ВЫПОЛНЕНА` 20 pt, подсказка 14 pt |
+| `MainMenu`, `Bunker(main)` | эталон | не менялись |
+
+### 25.5 Проверки
+
+* Компиляция — **0 ошибок**; консоль Play Mode — **0 ошибок** (остались только сторонние варнинги шейдеров деревьев и импорта текстур).
+* `Missing Script` по 5 сценам — **0**.
+* `MissionUIManager.RestartMission()` / `DebriefController.RetryMission()` больше не грузят обучение из боевой миссии.
+* Не тронуто: `ProjectSettings/ProjectSettings.asset` (Graphics API D3D11), `Packages/*`, `ProgressPolicy.PersistProgress = false`, `FpsCounterHud`, свет/тени `Bunker(main)`, стиль `ComputerOS`, физика дронов, аудиосистема, ассеты напарника.
+
+---
+
+## 26. Этап 3 QA: пустая плашка «РАДИОСВЯЗЬ», отклик по попаданиям и шторка загрузки (04.12.2026)
+
+Прицельный аудит только `PreparingDemo` и `FirstMission(Forest)` + экран загрузки. `MainMenu`, `Bunker(main)`, `Boot.unity`, `ProjectSettings`, `Packages/*`, префабы, физика дронов и аудио — не затрагивались.
+
+### 26.1 Пустая плашка «РАДИОСВЯЗЬ» (P0)
+
+**Симптом.** Внизу над `MissionHUD` висела плашка с подписью `РАДИОСВЯЗЬ`, внутри пусто; при ударе по БТР не было ни текста о попадании, ни сообщения об уничтожении.
+
+**Причина.** Дочерний `SubtitleText` был **выключен в сцене** (`m_IsActive: 0`), а скрипты включали только контейнер `SubtitlePanel`: `GameObject.SetActive(true)` на родителе не включает детей. Замер в Play Mode: `panel.activeSelf = true`, `text.activeSelf = false`, `TMP.text = "БТР УНИЧТОЖЕН! …"`, `textInfo.characterCount = 0`. При включении текста — `characterCount = 38`, углы `(378,162)…(1542,234)` при 1920×1080 (всё в кадре), т.е. вёрстка, шрифт `LiberationSans SDF`, цвет, перенос и порядок сиблингов изначально корректны.
+
+**Исправление.**
+
+| Что | Где |
+|---|---|
+| `SubtitleText` включён в сцене (`m_IsActive → 1`) | `PreparingDemo.unity`, `FirstMission(Forest).unity` |
+| `TrainingManager.SetSubtitlePanelActive` включает/выключает **и** `subtitleText.gameObject`; `HideSubtitlePanel()` очищает текст | `Managers/TrainingManager.cs` |
+| `AmbushMissionDirector.ShowSubtitle` включает текст до записи строки; `HideSubtitle()` очищает и выключает текст | `Managers/AmbushMissionDirector.cs` |
+| Контейнер `SubtitlePanel` **выключен на старте** сцены — пустого прямоугольника до первого сообщения нет | обе сцены |
+| `SubtitlePanel` опущен **под** модалки: `PreparingDemo` — сиблинг 1, `FirstMission` — сиблинг 0 (раньше плашка рисовалась поверх `PausePanel`/`CrashPanel`/`DebriefPanel`) | обе сцены |
+
+### 26.2 Отклик по попаданиям в БТР/РСЗО (P1)
+
+Цепочка урона была цела (`DroneCollision → ExplosionService → VehicleModule → VehicleHealth → GameEvents.VehicleDestroyed`), счётчик `MissionHUD` обновлялся (`0 / 2 · УДАР: БТР ПРИКРЫТИЯ` → `1 / 2 · ПОГОНЯ: РСЗО`), но сообщений о **попадании** в сценарии не существовало вовсе, а сообщение об уничтожении было невидимым (см. §26.1).
+
+**Добавлено в `AmbushMissionDirector`:** сравнение прочности машин кадр к кадру (`VehicleHealth` не поднимает событие «получил урон» для корпуса) и реплика `ПОПАДАНИЕ · БТР · прочность 60 %` / `ПОПАДАНИЕ · РСЗО · прочность 45 %`:
+
+* `hitReportCooldown = 2.5 с`, длительность `2.5 с`;
+* процент `Mathf.Clamp(Mathf.RoundToInt(hp / maxHp * 100), 1, 99)` — при нелетальном попадании не бывает `0 %` и отрицательных значений;
+* реплика не перебивает сценарные сообщения (`pendingSubtitles.Count == 0 && Time.time >= subtitleHideAt`);
+* при `hp <= 0` реплика молчит — уничтожение озвучивает сценарий.
+
+### 26.3 Мерцание/просвечивание экрана загрузки (P0)
+
+**Причина.** `SceneLoader.LoadRoutine` вызывал `ShowLoading()` (fade 0 → 1 за 0.2 с) **одновременно** с `LoadSceneAsync`, а `isLoading` снимался сразу после `postLoadDelay`, до окончания fade-out. На быстрой сцене активация успевала произойти при `alpha ≈ 0.6…0.8`, и кадр новой сцены просвечивал сквозь шторку; кроме того, после `isLoading = false` HUD/IMGUI успевали проявиться под ещё не убранной плашкой.
+
+**Исправление (`Core/SceneLoader.cs`, `Boot.unity` не менялся).**
+
+| Шаг | Поведение |
+|---|---|
+| Клик | `ShowCurtainImmediately()`: `SetActive(true)`, `alpha = 1`, `blocksRaycasts = true`, `sortingOrder = 30000` + `overrideSorting` **до** `LoadSceneAsync` |
+| Загрузка | `AssertCurtainOpaque()` каждый кадр прогресса и каждый кадр активации |
+| После активации | одна выдержка `postActivationHold = 0.9 с` через `WaitForSecondsRealtime` (старое `postLoadDelay = 1.5 с` из Boot **не суммируется**, оставлено только фолбэком) |
+| Ожидание бункера | `WaitForBunkerRestore()` (≤ 3 с) — тоже под шторкой |
+| Уход | fade-out 0.2 с, затем `alpha = 0`, `blocksRaycasts = false` и только теперь `isLoading = false` |
+| Защита | `operationId` (старый `finally` не гасит новую шторку), `SceneManager.sceneLoaded` пере-выставляет альфу и сортировку |
+
+### 26.4 Прочее, найденное и исправленное
+
+| Приоритет | Находка | Решение |
+|---|---|---|
+| P2 | `FirstMission(Forest)`: у `btrWithCopeCage` и `Himers` были пустые `wreckFireVFX/wreckSmokeVFX` — подбитая техника **не горела** (в `PreparingDemo` огонь был) | назначен `VFX_Fire_01_Medium_Smoke` (`wreckBurnScale 1.10`, `wreckBurnOffset (0, 0.9, 0)`, `wreckBurnLifetime 14`) |
+| P2 | Плашка субтитров рисовалась поверх паузы/крэша/дебрифа | сиблинг-порядок исправлен (см. §26.1) |
+| P3 | `MissionHud` возвращается на кадр позже после `ResumeGame()` (`SetHudVisible(true)` до перехода FSM в `Gameplay`) | не правилось: один кадр без HUD, через кадр `alpha = 1` |
+| — | `VehicleHealth.OnModuleHit` не клампит HP (`250 → -50`) | не правилось: значение участвует только в сравнениях `<= 0` |
+| — | В `FirstMission` `MissionUIManager.crashPanel = null` | не баг: поражение идёт через `Debrief` (§25.1) |
+
+### 26.5 Проверки (Play Mode, 04.12.2026)
+
+| Проверка | Результат |
+|---|---|
+| Компиляция | **0 ошибок** |
+| `Missing Script` по двум сценам | **0** |
+| Покадровый замер шторки, 5 переходов (`MainMenu → Bunker → PreparingDemo → FirstMission → Bunker → FirstMission`) | **0 кадров с `alpha < 1` до активации**; выдержка поверх новой сцены **0.99–1.19 с**; fade-out 0.15–0.2 с; финал `alpha = 0` |
+| Субтитры `FirstMission(Forest)` | сообщение об уничтожении БТР: `panel = ON`, текст активен, `chars > 0`; скриншот — **5525 ярких пикселей** в области текста |
+| Субтитры `PreparingDemo` | `chars = 50`, скриншот — **3989 ярких пикселей**; на старте сцены `panel = false`, `text = false`, текст пуст |
+| Отклик по попаданию | `ПОПАДАНИЕ · БТР · прочность 60 %` (hp 160/250), `chars = 32`, плашка видна |
+| `MissionHUD` | `0 / 2 · УДАР: БТР ПРИКРЫТИЯ` → `1 / 2 · ПОГОНЯ: РСЗО`; `УДАРНЫЕ 4 / 4 · РАЗВЕДЧИК`; на паузе `alpha 0`, `timeScale 0` |
+| Победа | обе машины уничтожены → `awaitingDebrief = true`, `2 / 2`, `MissionVictoryPrompt alpha = 1.00`, `ConfirmDebrief()` → `Debrief` + «МИССИЯ ВЫПОЛНЕНА» |
+| Поражение | 4 ударных борта уничтожены → через ~2 с `Debrief`, `Failed`, «МИССИЯ ПРОВАЛЕНА» |
+| «Повторить» / «Вернуться в бункер» | повтор из дебрифа `FirstMission` → снова `FirstMission(Forest)` (4/4 борта, `destroyed 0`); повтор из дебрифа `PreparingDemo` → `PreparingDemo`; возврат → `Bunker(main)`, `timeScale 1` |
+| `WreckBurnVfx` | огонь на `potujnojet` (11 систем), на `btrWithCopeCage` и `Himers`; `DestroyAll()` убирает за 1 кадр (`1 → 0`) |
+| Консоль | **0 ошибок**; варнинги только сторонние (`WindowsMediaFoundation`, шейдеры деревьев `Nature/Soft Occlusion`, `Sub-emitters may not use stop actions` от префабов взрывов — не от `WreckBurnVfx`, проверено с очищенной консолью) |
+| Временные файлы | `Temp/QA_Stage3/` со скриншотами удалены |
+
+**Не тронуто:** `MainMenu.unity`, `Bunker(main).unity`, `Boot.unity`, `ProjectSettings/ProjectSettings.asset` (D3D11), `Packages/*`, `ProgressPolicy.PersistProgress = false`, `FpsCounterHud`, стиль `MissionHUD`, физика дронов, префабы и аудиосистема.
+
+
