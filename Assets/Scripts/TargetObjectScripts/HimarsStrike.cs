@@ -18,9 +18,6 @@ public class HimarsStrike : MonoBehaviour
     [SerializeField] private float delayBetweenRockets = 1.5f;
     [SerializeField] private float waitBeforeFiring = 3f;
 
-    [Header("Отступление")]
-    [SerializeField] private float himarsRetreatSpeed = 15f;
-
     private bool isFiring = false;
 
     private void Update()
@@ -32,15 +29,24 @@ public class HimarsStrike : MonoBehaviour
         }
     }
 
+    // Залп — только визуал и звук. Отступление РСЗО запускает AmbushMissionDirector
+    // строго после уничтожения БТР прикрытия (фаза 3 MissionSequence), поэтому
+    // здесь StartRetreat не вызывается вообще: иначе РСЗО уезжала бы по своему
+    // таймеру, пока игрок ещё добивает БТР.
     private IEnumerator FireAndRetreatSequence()
     {
         isFiring = true;
+
+        // БТР уже уничтожен (или РСЗО добивают) — залп не начинаем.
+        if (IsRetreating) yield break;
+
         yield return new WaitForSeconds(waitBeforeFiring);
 
         for (int i = 0; i < rocketsCount; i++)
         {
-            // ЗАЩИТА: Если Хаймерс мертв, прекращаем корутину
-            if (himarsHealth != null && himarsHealth.currentHealth <= 0) yield break;
+            // ЗАЩИТА: если РСЗО уничтожена или уже отступает, залп прекращаем,
+            // чтобы ракеты не летели с уезжающей машины.
+            if (IsDestroyed || IsRetreating) yield break;
 
             if (rocketVFX != null && spawnPoint != null)
             {
@@ -56,11 +62,10 @@ public class HimarsStrike : MonoBehaviour
 
             yield return new WaitForSeconds(delayBetweenRockets);
         }
-
-        // ЗАЩИТА: Если он выжил после залпа, только тогда он уезжает
-        if (himarsHealth != null && himarsHealth.currentHealth > 0)
-        {
-            if (himarsPatrol != null) himarsPatrol.StartRetreat(himarsRetreatSpeed);
-        }
     }
+
+    // РСЗО уже отступает: залп на ходу не продолжается.
+    private bool IsRetreating => himarsPatrol != null && himarsPatrol.IsRetreating;
+
+    private bool IsDestroyed => himarsHealth != null && himarsHealth.currentHealth <= 0f;
 }

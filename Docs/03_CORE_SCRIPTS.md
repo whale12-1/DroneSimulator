@@ -355,11 +355,11 @@ DesktopIconBadge (ComputerOS/Btn_Missions/Badge)
 | `TargetObject` | Маркер цели: `targetName`, `isHostile`, `TargetPosition` (центр + 0.5 м вверх) | — |
 | `VehicleHealth` | `totalHealth`, приём урона (`IDamageable`), потеря хода (отключение патруля/AI, `isKinematic`), взрыв, выгорание материалов, отрыв башни при детонации БК, событие `VehicleDestroyed` | `VehicleModule`, `EWEmitter`, `GameEvents` |
 | `VehicleModule` | Модуль техники: `ModuleType` (Engine/Tracks/AmmoRack/Turret/Optics/Armor/MainHull), броня `armorThickness` с учётом угла (рикошет при `dot < 0.25`), эффекты уничтожения, отрыв детали, событие `ModuleDestroyed` | `VehicleHealth`, `DamageData`, `GameEvents` |
-| `VehiclePatrol` | Движение по вейпоинтам: `SmoothDamp`, ограничение скорости поворота, look-ahead, привязка к земле двумя лучами (высота + наклон), `IsFinished`, `StartRetreat(speed)` (разворот маршрута) | `Rigidbody`, `LayerMask groundLayer` |
+| `VehiclePatrol` | Движение по вейпоинтам: `SmoothDamp`, ограничение скорости поворота, look-ahead, привязка к земле двумя лучами (высота + наклон), `IsFinished`, `StartRetreat(speed)` — разворот маршрута, работает и с середины пути, идемпотентен (`IsRetreating`), заканчивается на точке выхода | `Rigidbody`, `LayerMask groundLayer` |
 | `VehicleSmartAI` | Выбор наиболее «опасного» дрона (расстояние + скорость сближения), поворот башни (yaw + pitch с ограничениями), стрельба частицами с баллистическим упреждением, дымовая завеса при дистанции < 35 м | `ParticleSystem`, `AudioSource`, `Rigidbody` |
 | `VehicleDust` | Пыль из-под гусениц по скорости | — |
 | `WheelRotator` | Вращение колёс/катков по скорости | — |
-| `HimarsStrike` | Залп 4 ракет (`rocketVFX`) после завершения маршрута, затем отступление | `VehiclePatrol`, `VehicleHealth` |
+| `HimarsStrike` | Залп 4 ракет (`rocketVFX`) после завершения маршрута; **отступление не запускает** (это делает `AmbushMissionDirector` после гибели БТР), залп прерывается, если РСЗО уничтожена или уже отступает | `VehiclePatrol`, `VehicleHealth` |
 | `TargetPingSystem` | Ставит маркер последней позиции цели при переключении на ударный дрон (по `TargetLockManager` или рейкасту центра), удаляет маркер при приближении < 200 м | `DroneManager`, `TargetLockManager`, `GameEvents` |
 | `EWEmitter` (файл `EWEmiter.cs`) | Источник помех: `jamRadius`, `isActive`, регистрация в `EWService` | `EWService` |
 | `EWReceiver` | Приём помех: `jamIntensity = max(raw, boundary) * (1 - ewResistance)`, постэффекты (chromatic/vignette/grain), джиттер кадра и FOV, процедурный «снег» и разрывы в `OnGUI` (рисуются всегда) | `EWService`, `PostFxRouter`, `FPVZoom`, `SettingsService` (только `ewPostFxQuality`/`ewNoiseResolution`), `MissionUIManager` |
@@ -549,6 +549,51 @@ EWReceiver ──► EWService.SampleJamAt, PostFxRouter
 | `Core/SceneLoader.cs` | Экран загрузки: полоса прогресса `Image.fillAmount`. **С 04.12.2026 (этап 3 QA):** мгновенное появление шторки до `LoadSceneAsync`, непрозрачность на всё время загрузки и кадра активации, выдержка `postActivationHold = 0.9 с` (`WaitForSecondsRealtime`), `isLoading = false` только после fade-out, `operationId` против «протухшего» скрытия, `SceneManager.sceneLoaded` пере-выставляет альфу и `sortingOrder = 30000` |
 | `Managers/AmbushMissionDirector.cs` | **С 04.12.2026:** субтитр включается вместе с плашкой (`subtitleText.gameObject.SetActive`) и очищается при скрытии; добавлены реплики о попаданиях `ПОПАДАНИЕ · БТР/РСЗО · прочность XX %` — сравнение HP кадр к кадру, кулдаун 2.5 с, `Mathf.Clamp(…, 1, 99)`, сценарные реплики не перебиваются |
 | `Interaction/ChairInteractable.cs` | Убраны 6 отладочных `Debug.Log` |
+
+---
+
+## 13. Миссия «БТР и РСЗО»: синхронизация отступления, причина провала и баланс (09.12.2026)
+
+Правки только для `FirstMission(Forest)` (`AmbushMissionDirector`, `HimarsStrike`, `VehiclePatrol` встречаются **только** в этой сцене — проверено по GUID во всех 5 сценах), плюс аддитивные изменения `MissionContext`/`DebriefController`. `PreparingDemo`, `Boot`, `MainMenu`, `Bunker(main)`, физика дронов, префабы техники, `ProjectSettings`, `Packages/*`, `ProgressPolicy`, `FpsCounterHud`, стиль `MissionHUD`/`SubtitlePanel` и аудио — не затрагивались.
+
+### 13.1 Причина: два независимых триггера отступления
+
+| Что было | Следствие |
+|---|---|
+| `HimarsStrike.FireAndRetreatSequence()` после залпа сам вызывал `himarsPatrol.StartRetreat(15)` (сценовое значение) | РСЗО уезжала по таймеру залпа **до** уничтожения БТР |
+| `VehiclePatrol.StartRetreat` начинался с `if (!IsFinished) return;` | вызов директора после гибели БТР **молча игнорировался**, если отступление уже началось или патруль ещё не закончен; скорость `himarsRetreatSpeed` из директора не применялась |
+| Фаза «погоня» в `AmbushMissionDirector` проверяет `dist(himars, escapePoint) < 15` | если РСЗО уже доехала до выхода, провал срабатывал **в первом же кадре** после гибели БТР |
+
+### 13.2 Что изменено
+
+| Скрипт | Изменение |
+|---|---|
+| `TargetObjectScripts/HimarsStrike.cs` | Удалён блок автономного отступления и поле `himarsRetreatSpeed`; залп прерывается (`yield break`), если `himarsPatrol.IsRetreating` или РСЗО уничтожена; добавлены приватные `IsRetreating`/`IsDestroyed` |
+| `TargetObjectScripts/VehiclePatrol.cs` | `StartRetreat`: снят guard `if (!IsFinished)`, добавлены `IsRetreating` (идемпотентность), корректный индекс после `Array.Reverse` (`clamp(n - passedIndex, 1, n-1)` — для завершённого маршрута даёт прежнюю единицу), `stopAtLastWaypoint = true` вместо `false` (отход заканчивается на точке выхода, без вечного круга) |
+| `Managers/AmbushMissionDirector.cs` | Новые поля `droneManager` (авто-поиск) и `strikeDepletedReportDelay = 2 с`; `TrackStrikeDepletion()` сообщает причину провала **только после подтверждения** (та же задержка, что у `MissionController`) и только если РСЗО цела; `EndMission(false)` пишет `MissionContext.LastFailureReason`, титр «РСЗО покинула район», дебриф через **5 с** вместо 3; `WatchHimarsFiringPosition`/`TryReportHimarsFiringPosition` не срабатывают во время отступления; в `Start()` причина прошлого прогона сбрасывается |
+| `Data/MissionContext.cs` | Новое `LastFailureReason` + `SetFailureReason(...)`, сброс в `ResetForNewSession()`/`Begin()` |
+| `Data/DebriefController.cs` | При `Failed` и непустой причине в статистику добавляется строка `Причина: …` (для `PreparingDemo` причина пустая → строка не появляется) |
+
+### 13.3 Числовые параметры сцены `FirstMission(Forest)`
+
+| Параметр | Было | Стало |
+|---|---|---|
+| `btrWithCopeCage.totalHealth` (override инстанса) | 250 | **120** |
+| `AmbushMissionDirector.himarsRetreatSpeed` | 25 (не применялась) | **12** (применяется) |
+| `HimarsStrike.waitBeforeFiring` | 10 | **3** |
+| `HimarsStrike.delayBetweenRockets` | 10 | **1.5** |
+| `HimarsStrike.himarsRetreatSpeed` | 15 | поле удалено |
+| `himarsHealth.totalHealth` | 200 | 200 (без изменений) |
+
+`rocketVFX` оставлен пустым: в проекте есть только `UnityTechnologies/ParticlePack/.../RocketTrail.prefab` — это legacy-трейл (не эффект пуска) и он рисуется шейдерами Built-in, в URP дал бы «розовые» квады; риск визуального регресса выше пользы.
+
+### 13.4 Поведение после правок
+
+* Пока БТР жив — РСЗО стоит на огневой позиции (патруль завершён, залп отгремел), провал невозможен.
+* Гибель БТР → в тот же кадр титр, `StartRetreat(12)`, HUD «ПОГОНЯ: РСЗО», маршрут разворачивается назад к точке выхода (~1.15 км ≈ 96 с).
+* Гибель БТР до прибытия РСЗО на позицию — тоже корректна: разворот с середины маршрута.
+* Провал «РСЗО ушла» — титр + строка `Причина: РСЗО покинула район и вышла из зоны перехвата` в дебрифе.
+* Провал «борта исчерпаны» — титр и причина только после 2 с и только если РСЗО цела; если последний борт успел её уничтожить, миссия заканчивается победой без ложного титра.
 
 
 

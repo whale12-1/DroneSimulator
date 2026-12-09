@@ -68,6 +68,9 @@ public class VehiclePatrol : MonoBehaviour
 
     public bool IsFinished { get; private set; }
 
+    /// <summary>Машина отступает по развёрнутому маршруту (см. StartRetreat).</summary>
+    public bool IsRetreating { get; private set; }
+
     /// <summary>Текущая скорость хода, м/с (только чтение — для звука двигателя).</summary>
     public float CurrentSpeed => currentSpeed;
 
@@ -517,13 +520,34 @@ public class VehiclePatrol : MonoBehaviour
 
     public void StartRetreat(float retreatSpeed)
     {
-        if (!IsFinished) return;
         if (waypoints == null || waypoints.Length < 2) return;
 
+        // Повторный вызов (например, из сцены и из директора) не должен
+        // разворачивать маршрут второй раз — только обновляем скорость.
+        if (IsRetreating)
+        {
+            speed = Mathf.Max(0.1f, retreatSpeed);
+            return;
+        }
+
+        // Отступать можно и с середины маршрута: БТР прикрытия могут уничтожить,
+        // пока РСЗО ещё едет к огневой позиции. Запоминаем текущую точку ДО
+        // инверсии массива, иначе машина поедет «вперёд по старому пути».
+        int passedIndex = Mathf.Clamp(currentWaypointIndex, 0, waypoints.Length - 1);
+
         System.Array.Reverse(waypoints);
+
+        // В развёрнутом массиве физический участок идёт в обратном порядке:
+        // точка, к которой ехали (passedIndex), стала (n-1-passedIndex), значит
+        // следующая «назад» — (n-passedIndex). Для завершённого маршрута
+        // (passedIndex = n-1) это по-прежнему индекс 1.
+        currentWaypointIndex = Mathf.Clamp(waypoints.Length - passedIndex, 1, waypoints.Length - 1);
+
+        IsRetreating = true;
         speed = Mathf.Max(0.1f, retreatSpeed);
-        currentWaypointIndex = 1;
-        stopAtLastWaypoint = false;
+        // Отход ЗАКАНЧИВАЕТСЯ на точке выхода (последняя точка развёрнутого
+        // маршрута), а не превращается в бесконечный круг по маршруту.
+        stopAtLastWaypoint = true;
         IsFinished = false;
 
         currentSpeed = 0f;

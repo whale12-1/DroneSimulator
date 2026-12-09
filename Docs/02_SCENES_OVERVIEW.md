@@ -375,7 +375,7 @@ API `BunkerTimeManager`: свойства `CurrentHour`, `CurrentMinute`, `Total
 | Объект | Компоненты | Роль |
 |---|---|---|
 | `DroneManager` | `DroneManager` | Пул дронов (MavicRecon + SmallFpvHeat) |
-| `MissionManager` | `MissionController` (`autoComplete: 1`), `DebriefController` | Завершение миссии + дебриф |
+| `MissionManager` | `MissionController` (`autoComplete: 0`), `DebriefController` | Завершение миссии + дебриф |
 | `AmbushMissionDirector` | `AmbushMissionDirector`, `TargetPingSystem` | **«Мозг» сценария** (титры, фазы, победа/поражение) |
 | `UIManager` | `MissionUIManager` | Пауза, crash-панель, HUD |
 | `Himers` (объект РСЗО) | `VehicleHealth`, `VehiclePatrol`, `HimarsStrike`, `EWEmitter` (`EWEmiter.cs`), `TargetObject`, `VehicleDust`, `WheelRotator`, `VehicleModule` ×4 | Цель №2 + источник РЭБ-помех |
@@ -395,21 +395,40 @@ API `BunkerTimeManager`: свойства `CurrentHour`, `CurrentMinute`, `Total
 **Вход:** `Mission2.asset` (`id: mission_1`, `sceneName: FirstMission(Forest)`).
 **Выход:** `Debrief` → `Bunker(main)`; либо пауза → «В главное меню».
 
-**Сценарий `AmbushMissionDirector` (по коду):**
+**Сценарий `AmbushMissionDirector` (по коду, после правок 09.12.2026):**
 
 1. `reconDrone.isInputLocked = true`, включаются патрули (`VehiclePatrol.enabled = true`), `VehicleSmartAI` и `HimarsStrike` выключаются.
 2. Два титра по 4 с («Обнаружена техника…», «РСЗО готовится к залпу…»).
-3. Ввод разблокируется, включаются `HimarsStrike` и `btrAI`, титр-задача на 5 с.
-4. Ожидание `btrHealth.currentHealth <= 0` → титр + принудительный `himarsPatrol.StartRetreat(40)`.
-5. Погоня: успех — `himarsHealth.currentHealth <= 0`; провал — РСЗО подошла к `himarsEscapePoint` ближе 15 м.
-6. Через 3 с — `ShowDebrief()` → `MissionController.CompleteMission(...)`, где `targetsDestroyed` = 2 (успех) или 1 (провал).
+3. Ввод разблокируется, включаются `HimarsStrike` и `btrAI`, титр-задача на 5 с; параллельно `WatchHimarsFiringPosition()` ждёт остановки РСЗО на огневой позиции.
+4. **Фаза 1 (БТР):** ожидание `btrHealth.currentHealth <= 0`. Пока БТР жив, РСЗО **стоит** на огневой позиции и не отступает: залп `HimarsStrike` — только VFX/звук, `StartRetreat` из него больше не вызывается.
+5. **Фаза 2 (погоня):** сразу после гибели БТР — титр «БТР УНИЧТОЖЕН! …РСЗО начинает отступление!» и `himarsPatrol.StartRetreat(12)`; HUD переключается на «ПОГОНЯ: РСЗО» (по `BtrDestroyed`).
+6. Успех — `himarsHealth.currentHealth <= 0` (свободный осмотр, дебриф по Esc/Enter, `targetsDestroyed = 2`); провал — РСЗО подошла к `himarsEscapePoint` ближе 15 м.
+7. Провал: титр с причиной, через 5 с — `ShowDebrief()` → `MissionController.CompleteMission(..., 1)`; та же причина дублируется строкой `Причина: …` в дебрифе (`MissionContext.LastFailureReason`).
 
 **Заметки:**
 
-* `MissionController.LateUpdate()` в этой сцене всё ещё может завершить миссию провалом, если у игрока не осталось живых дронов (директор это не отключает).
-* `HimarsStrike` запускает залп только при `himarsPatrol.IsFinished == true`, но директор вызывает `StartRetreat` — сценарий частично дублируется в двух местах.
-* В сцене стоит `autoComplete: 1`, а директор гасит его в `Start()`. Корректность держится только на порядке вызовов (`Update` после всех `Start`).
+* `VehiclePatrol.StartRetreat` работает **и с середины маршрута** (БТР могут уничтожить, пока РСЗО ещё едет к огневой позиции), идемпотентен (`IsRetreating` — повторный вызов только меняет скорость) и заканчивается на точке выхода (`stopAtLastWaypoint = true`), а не кружит по маршруту бесконечно.
+* `MissionController.LateUpdate()` в этой сцене может завершить миссию провалом, если не осталось живых **ударных** бортов (`failWhenNoStrikeDrones = 1`, задержка 2 с). Причину в этом случае пишет директор — но только после истечения той же задержки и только если РСЗО цела (последний борт мог успеть её уничтожить → миссия закончится победой).
+* В сцене стоит `autoComplete: 0`, директор дополнительно гасит его в `Start()` (страховка).
 * Объект РСЗО в сцене называется `Himers` (опечатка в имени, влияет только на читаемость иерархии).
+
+### 5.1 Баланс и математика проходимости (09.12.2026)
+
+Миссия переведена из состояния «непроходима при атаке сверху» в «2–4 борта из 4-х». Ключевые числа (проверены в сцене).
+
+| Величина | Значение | Где |
+|---|---|---|
+| Ударные борта в миссии | **4** (`SmallFpvHeatConfig`) + 1 разведчик (`MavicReconConfig`) | `Mission2.availableDrones`, `DroneManager.allDronesInScene` |
+| Урон 1 борта | прямой **250**, сплеш **230** (радиус 3.5 м, lethal 1.5 м), БЧ HEAT | `SmallFpvHeatConfig.asset` |
+| БТР `totalHealth` | **120** (было 250); 13 модулей: MainHull 300/броня 100, Turret 150/30, Engine 200/40, Armor 100/30 и 200/60, Tracks 100/10 | override в сцене |
+| РСЗО `totalHealth` | **200**, модулей нет → весь урон идёт в корпус (250 ≥ 200 с одного удара) | сцена, объект `Himers` |
+| Бортов на БТР | 1 (корпус/башня) … 3 (атака в мангал, ~35–60 урона корпусу за заход) | см. `05` §27 |
+| Бортов на РСЗО | **1** | — |
+| Маршрут РСЗО | 72 waypoint, ~1.15 км; патруль 20 м/с → ~60 с до огневой позиции | `VehiclePatrol` на `Himers` |
+| Отход | 12 м/с по тому же маршруту назад → **~96 с** до точки выхода, затем провал (радиус 15 м от `himarsEscapePoint`) | `AmbushMissionDirector`, точка `(738, 14.47, 1608)` |
+| Залп | `waitBeforeFiring 3 с` + 4 ракеты × `1.5 с` ≈ 9 с (было 10 + 4×10 = 50 с) | `HimarsStrike` |
+
+Проверки Play Mode 09.12.2026 — см. `05` §27.4.
 
 ---
 

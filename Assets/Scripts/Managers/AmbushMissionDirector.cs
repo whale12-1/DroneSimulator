@@ -20,6 +20,12 @@ public class AmbushMissionDirector : MonoBehaviour
     [Tooltip("MissionController на объекте MissionManager. Если не назначено, найдётся автоматически.")]
     [SerializeField] private MissionController missionController;
 
+    [Header("Поражение по бортам")]
+    [Tooltip("DroneManager сцены. Если не назначено, найдётся автоматически.")]
+    [SerializeField] private DroneManager droneManager;
+    [Tooltip("Через сколько секунд после потери всех ударных бортов подтверждается провал. Должно совпадать с MissionController.strikeDepletedDefeatDelay: за это время последний борт ещё может уничтожить цель, и миссия закончится победой.")]
+    [SerializeField] private float strikeDepletedReportDelay = 2f;
+
     [Header("UI (Титры)")]
     [SerializeField] private GameObject subtitlePanel;
     [SerializeField] private TMP_Text subtitleText;
@@ -54,6 +60,11 @@ public class AmbushMissionDirector : MonoBehaviour
     private float lastHimarsHealth = -1f;
     private float nextHitReportAt;
 
+    // Подтверждение провала по бортам: таймер идёт только пока ударных нет,
+    // а цели живы (последний борт мог успеть уничтожить РСЗО).
+    private float strikeDepletedTimer = -1f;
+    private bool strikeDepletedReported;
+
     // ------------------------------------------------------------ состояние для HUD
 
     /// <summary>БТР прикрытия уничтожен — цель сменилась на отступающую РСЗО.</summary>
@@ -75,6 +86,13 @@ public class AmbushMissionDirector : MonoBehaviour
         // этой миссией управляет AmbushMissionDirector (свой сценарий "БТР -> погоня за РСЗО").
         if (missionController == null)
             missionController = FindFirstObjectByType<MissionController>();
+
+        if (droneManager == null)
+            droneManager = FindFirstObjectByType<DroneManager>();
+
+        // Причина прошлого поражения не должна «протекать» в новый запуск
+        // (рестарт миссии перезагружает сцену без MissionContext.Begin).
+        MissionContext.SetFailureReason(null);
 
         if (missionController != null)
         {
@@ -119,6 +137,40 @@ public class AmbushMissionDirector : MonoBehaviour
 
         ReportHitOnVehicle(btrHealth, ref lastBtrHealth, btrMaxHealth, "БТР", btrDestroyed);
         ReportHitOnVehicle(himarsHealth, ref lastHimarsHealth, himarsMaxHealth, "РСЗО", false);
+        TrackStrikeDepletion();
+    }
+
+    // Провал по бортам фиксирует MissionController (failWhenNoStrikeDrones) с
+    // задержкой strikeDepletedDefeatDelay. Здесь та же задержка повторяется,
+    // чтобы сообщить игроку ПРИЧИНУ — но только когда поражение подтверждено:
+    // последний ударный борт мог уже уничтожить РСЗО, и тогда титра провала быть
+    // не должно (миссия завершится победой).
+    private void TrackStrikeDepletion()
+    {
+        if (droneManager == null || strikeDepletedReported) return;
+        if (missionController == null || !missionController.failWhenNoStrikeDrones) return;
+        if (missionController.IsEnded) return;
+
+        bool depleted = droneManager.StrikeSlotCount > 0 && droneManager.StrikeDronesDepleted;
+        if (!depleted)
+        {
+            strikeDepletedTimer = -1f;
+            return;
+        }
+
+        if (strikeDepletedTimer < 0f)
+            strikeDepletedTimer = 0f;
+
+        strikeDepletedTimer += Time.deltaTime;
+        if (strikeDepletedTimer < Mathf.Max(0.1f, strikeDepletedReportDelay)) return;
+
+        // За время задержки цель могла быть уничтожена последним бортом.
+        if (himarsHealth != null && himarsHealth.currentHealth > 0f)
+        {
+            strikeDepletedReported = true;
+            MissionContext.SetFailureReason("Ударные борта исчерпаны, цели остались непоражёнными");
+            QueueSubtitle("ПРОВАЛ: ударные борта исчерпаны, РСЗО уцелела.", 4f);
+        }
     }
 
     private void ReportHitOnVehicle(VehicleHealth vehicle, ref float cachedHealth, float maxHealth,
@@ -294,12 +346,17 @@ public class AmbushMissionDirector : MonoBehaviour
             return;
         }
 
-        ShowSubtitle("МИССИЯ ПРОВАЛЕНА: РСЗО скрылась с места залпа.", 5f);
+        ShowSubtitle("МИССИЯ ПРОВАЛЕНА: РСЗО покинула район.", 5f);
         pendingResult = MissionResult.Failed;
         pendingTargetsDestroyed = 1;
 
-        // Поражение, как и раньше: короткая пауза с титрами и дебрифинг.
-        Invoke(nameof(ShowDebrief), 3f);
+        // Причина сохраняется для дебрифа: титр живёт 5 с и обрезается переходом
+        // в разбор, поэтому без отдельного поля игрок видел бы только заголовок.
+        MissionContext.SetFailureReason("РСЗО покинула район и вышла из зоны перехвата");
+
+        // Поражение, как и раньше: пауза с титрами и дебрифинг. Пауза 5 с, чтобы
+        // игрок успел прочитать причину (раньше было 3 с при титре на 5 с).
+        Invoke(nameof(ShowDebrief), 5f);
     }
 
     private void ShowDebrief()
@@ -403,7 +460,7 @@ public class AmbushMissionDirector : MonoBehaviour
     {
         if (himarsPatrol == null) yield break;
 
-        while (!missionEnded && !himarsPatrol.IsFinished)
+        while (!missionEnded && !himarsPatrol.IsFinished && !himarsPatrol.IsRetreating)
         {
             // Машину подбили по дороге — «остановки на позиции» уже не будет.
             if (himarsHealth != null && himarsHealth.currentHealth <= 0f) yield break;
@@ -419,6 +476,10 @@ public class AmbushMissionDirector : MonoBehaviour
     private void TryReportHimarsFiringPosition()
     {
         if (himarsStopReported || missionEnded || himarsPatrol == null || !himarsPatrol.IsFinished)
+            return;
+
+        // Отступление уже началось — реплика «встала на позицию» была бы ложной.
+        if (himarsPatrol.IsRetreating)
             return;
 
         if (himarsHealth != null && himarsHealth.currentHealth <= 0f)

@@ -99,6 +99,12 @@ public class DebriefController : MonoBehaviour
             statsText.text = $"Время: {MissionContext.LastTimeElapsed:F1} сек\n" +
                              $"Целей уничтожено: {MissionContext.LastTargetsDestroyed} / {targetCount}\n" +
                              $"Награда: {score} очков";
+
+            // Причина поражения: титр миссии живёт считанные секунды и до панели
+            // разбора не доживает, поэтому дублируем её в статистике (только при
+            // провале; при победе и в миссиях без директора строка не появляется).
+            if (result == MissionResult.Failed && !string.IsNullOrEmpty(MissionContext.LastFailureReason))
+                statsText.text += $"\nПричина: {MissionContext.LastFailureReason}";
         }
 
         // Confined, а не None: иначе DroneFlightController по первому ЛКМ захватит

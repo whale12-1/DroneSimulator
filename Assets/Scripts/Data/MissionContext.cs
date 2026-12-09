@@ -17,6 +17,13 @@ public static class MissionContext
     public static float LastTimeElapsed { get; private set; }
     public static int LastTargetsDestroyed { get; private set; }
 
+    /// <summary>
+    /// Человекочитаемая причина последнего поражения (заполняет директор миссии).
+    /// Дебриф показывает её отдельной строкой: титр с причиной живёт всего
+    /// несколько секунд и до панели разбора не доживает.
+    /// </summary>
+    public static string LastFailureReason { get; private set; }
+
     public static bool ReturnedFromMission { get; set; }
 
     // При выключенном Domain Reload статические поля переживают перезапуск
@@ -30,6 +37,7 @@ public static class MissionContext
         LastResult = MissionResult.None;
         LastTimeElapsed = 0f;
         LastTargetsDestroyed = 0;
+        LastFailureReason = null;
         ReturnedFromMission = false;
     }
 
@@ -40,6 +48,13 @@ public static class MissionContext
         LastResult = MissionResult.None;
         LastTimeElapsed = 0;
         LastTargetsDestroyed = 0;
+        LastFailureReason = null;
+    }
+
+    /// <summary>Причина поражения для дебрифа (null — причины нет / миссия успешна).</summary>
+    public static void SetFailureReason(string reason)
+    {
+        LastFailureReason = string.IsNullOrEmpty(reason) ? null : reason;
     }
 
     public static void MarkResult(MissionResult result, int targetsDestroyed, float timeElapsed)
