@@ -128,6 +128,9 @@ public class DebriefController : MonoBehaviour
 
         MissionContext.ReturnedFromMission = true;
 
+        // Возврат в бункер — точка сохранения: результат миссии, день и часы.
+        GameSave.SaveAll();
+
         if (GameStateMachine.CanTransitionTo(GameState.Loading))
         {
             GameStateMachine.TransitionTo(GameState.Loading);
@@ -145,6 +148,8 @@ public class DebriefController : MonoBehaviour
     {
         if (isReturning) return;
         isReturning = true;
+
+        GameSave.SaveAll();
 
         if (panel != null) panel.SetActive(false);
         if (debriefCamera != null) debriefCamera.gameObject.SetActive(false);
@@ -173,6 +178,8 @@ public class DebriefController : MonoBehaviour
     {
         if (isReturning) return;
         isReturning = true;
+
+        GameSave.SaveAll();
 
         if (panel != null) panel.SetActive(false);
         if (debriefCamera != null) debriefCamera.gameObject.SetActive(false);

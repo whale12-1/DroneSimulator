@@ -158,6 +158,9 @@ public class BunkerPauseController : MonoBehaviour
     {
         if (settingsPanel != null) settingsPanel.Hide();
 
+        // Выход в меню — точка сохранения прогресса и времени бункера.
+        GameSave.SaveAll();
+
         if (pausePanel != null)
             pausePanel.SetActive(false);
 

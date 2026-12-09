@@ -71,6 +71,12 @@ public static class ProgressService
     public static bool IsUnlocked(MissionDefinition m)
     {
         if (m == null) return false;
+
+        // Сюжетный гейт: боевая миссия открывается только после того, как игрок
+        // принял второй звонок командира в бункере. Одного прохождения
+        // «Тренировки» недостаточно.
+        if (m.requiresCombatBriefing && !BunkerStoryProgress.IsCombatBriefingDone) return false;
+
         if (m.prerequisites == null || m.prerequisites.Length == 0) return true;
 
         var d = Data;
@@ -238,6 +244,26 @@ public static class ProgressService
         {
             Debug.LogError($"[ProgressService] Не удалось сохранить: {e.Message}");
         }
+    }
+
+    // Сюжетная разблокировка миссии (второй звонок командира): id попадает в
+    // unlockedMissionIds и сохраняется вместе с остальным прогрессом.
+    public static void UnlockMission(string missionId)
+    {
+        if (string.IsNullOrEmpty(missionId)) return;
+
+        SaveData d = Data;
+        if (d.unlockedMissionIds == null) d.unlockedMissionIds = new List<string>();
+        if (d.unlockedMissionIds.Contains(missionId)) return;
+
+        d.unlockedMissionIds.Add(missionId);
+        Save();
+    }
+
+    // «НОВАЯ ИГРА»: файл прогресса удаляется целиком, а не перезаписывается пустым.
+    public static void DeleteStoredProgressFile()
+    {
+        DeleteStoredSaveFile("сброс игрового прогресса");
     }
 
     public static void ResetProgress()

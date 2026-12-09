@@ -28,6 +28,9 @@ using UnityEngine;
 //    вместо возврата на стену.
 public class BunkerWalkieTalkieEvent : MonoBehaviour, IInteractable
 {
+    // Стадия звонка: первый брифинг при старте и боевой — после «Тренировки».
+    public enum WalkieCallStage { None, IntroBriefing, CombatBriefing }
+
     private const string ShoulderBoneName = "mixamorig:RightShoulder";
     private const string UpperArmBoneName = "mixamorig:RightArm";
     private const string ForeArmBoneName = "mixamorig:RightForeArm";
@@ -49,9 +52,19 @@ public class BunkerWalkieTalkieEvent : MonoBehaviour, IInteractable
     [SerializeField] private BunkerStoryLine briefingLine = new BunkerStoryLine
     {
         speaker = "Командир",
-        text = "Ну что, салага, готов к службе?",
-        duration = 5f
+        text = "Ну что, салага, готов к службе?\nСадись за терминал — начни с инструктажа.",
+        duration = 7f
     };
+    [Tooltip("Второй звонок: звучит после прохождения «Тренировки» и открывает первую боевую миссию.")]
+    [SerializeField] private BunkerStoryLine combatBriefingLine = new BunkerStoryLine
+    {
+        speaker = "Командир",
+        text = "Хорош, солдат, теперь ты готов к боевым действиям.\nДля тебя есть задание — пройди первую миссию.",
+        duration = 7f
+    };
+    [Tooltip("Пауза перед вторым звонком после возврата в бункер, секунды (unscaled).")]
+    [Min(0f)]
+    [SerializeField] private float combatCallDelay = 1.5f;
 
     [Header("Звонок рации")]
     [SerializeField] private AudioSource ringSource;
@@ -141,7 +154,15 @@ public class BunkerWalkieTalkieEvent : MonoBehaviour, IInteractable
 
     public bool IsRinging { get; private set; }
     public bool IsInHand { get; private set; }
+
+    // 1-й звонок (брифинг при старте) завершён.
     public bool IsBriefingFinished => briefingFinished;
+
+    // 2-й звонок (после «Тренировки») принят.
+    public bool IsCombatBriefingFinished => combatFinished;
+
+    // Стадия текущего звонка: по ней DesktopIconBadge понимает, какой бейдж зажигать.
+    public WalkieCallStage CallStage { get; private set; }
 
     private Transform wallParent;
     private Vector3 wallLocalPosition;
@@ -153,6 +174,7 @@ public class BunkerWalkieTalkieEvent : MonoBehaviour, IInteractable
     private Material glowMaterial;
     private Renderer[] propRenderers;
     private bool briefingFinished;
+    private bool combatFinished;
     private bool pickupInProgress;
 
     private int layerIndex = -1;
@@ -209,10 +231,14 @@ public class BunkerWalkieTalkieEvent : MonoBehaviour, IInteractable
         SetLayerWeight(0f);
         PlayState(emptyStateName, 0f);
 
-        // Возврат в бункер после завершённого брифинга — рация молчит.
+        // 1-й брифинг уже был: рация молчит, но после «Тренировки» звонит второй раз.
         if (progress != null && progress.BriefingDone)
         {
             briefingFinished = true;
+
+            if (progress.NeedsCombatBriefing) StartCoroutine(CombatCallRoutine());
+            else combatFinished = true;
+
             return;
         }
 
@@ -221,13 +247,15 @@ public class BunkerWalkieTalkieEvent : MonoBehaviour, IInteractable
         if (introPending && subtitles != null)
             StartCoroutine(IntroThenRing());
         else
-            BeginRinging();
+            BeginRinging(WalkieCallStage.IntroBriefing);
     }
 
     private void OnDisable()
     {
         StopRing();
         SetGlow(false);
+        IsRinging = false;
+        CallStage = WalkieCallStage.None;
 
         // Объект выключили в середине сцены — рация не должна остаться в руке.
         if (IsInHand) ReturnToWall();
@@ -245,13 +273,39 @@ public class BunkerWalkieTalkieEvent : MonoBehaviour, IInteractable
 
         if (progress != null) progress.MarkIntroSeen();
 
-        BeginRinging();
+        BeginRinging(WalkieCallStage.IntroBriefing);
     }
 
-    public void BeginRinging()
+    // Второй звонок: бункер только что вернул игрока из «Тренировки» и сажает его
+    // за терминал. Ждём окончания восстановления сцены и короткой паузы, чтобы
+    // звонок не начинался одновременно с открытием рабочего стола.
+    private IEnumerator CombatCallRoutine()
     {
-        if (IsRinging || IsInHand || briefingFinished) return;
+        BunkerStateRestorer restorer = FindAnyObjectByType<BunkerStateRestorer>(FindObjectsInactive.Include);
 
+        float deadline = Time.unscaledTime + 6f;
+        while (restorer != null && restorer.IsRestoring && Time.unscaledTime < deadline)
+            yield return null;
+
+        float delay = Mathf.Max(0f, combatCallDelay);
+        while (delay > 0f)
+        {
+            delay -= Time.unscaledDeltaTime;
+            yield return null;
+        }
+
+        if (combatFinished || IsInHand) yield break;
+
+        BeginRinging(WalkieCallStage.CombatBriefing);
+    }
+
+    public void BeginRinging(WalkieCallStage stage = WalkieCallStage.IntroBriefing)
+    {
+        if (IsRinging || IsInHand) return;
+        if (stage == WalkieCallStage.IntroBriefing && briefingFinished) return;
+        if (stage == WalkieCallStage.CombatBriefing && combatFinished) return;
+
+        CallStage = stage;
         IsRinging = true;
 
         EnsureRingSource();
@@ -298,7 +352,9 @@ public class BunkerWalkieTalkieEvent : MonoBehaviour, IInteractable
     public bool CanInteract(GameObject interactor)
     {
         if (pickupInProgress) return false;
-        if (!IsRinging || IsInHand || briefingFinished) return false;
+        if (!IsRinging || IsInHand) return false;
+        if (CallStage == WalkieCallStage.CombatBriefing && combatFinished) return false;
+        if (CallStage == WalkieCallStage.IntroBriefing && briefingFinished) return false;
         if (BunkerModalStack.AnyOpen) return false;
 
         return true;
@@ -314,6 +370,9 @@ public class BunkerWalkieTalkieEvent : MonoBehaviour, IInteractable
     private IEnumerator PickupRoutine()
     {
         pickupInProgress = true;
+
+        // Стадия фиксируется в момент взятия трубки: рация перестаёт звонить.
+        WalkieCallStage stage = CallStage;
 
         if (uiController != null) uiController.HideHint();
 
@@ -347,11 +406,11 @@ public class BunkerWalkieTalkieEvent : MonoBehaviour, IInteractable
 
         // Фаза 4: рука ДЕРЖИТ рацию в кадре ровно holdDuration секунд (5 с) —
         // всё время, пока идёт реплика командира.
-        yield return HoldBriefingPose();
+        yield return HoldBriefingPose(stage);
 
         // Единая точка завершения разговора: сюда позже добавляется инвентарь
         // вместо возврата модели на стену.
-        FinishBriefing();
+        FinishBriefing(stage);
 
         // Фаза 5: рука с рацией снова протягивается к панели, в точке максимального
         // выноса рация встаёт на исходное место, и только потом пустая рука
@@ -365,13 +424,18 @@ public class BunkerWalkieTalkieEvent : MonoBehaviour, IInteractable
     // реплика командира идёт параллельно: если она короче таймера, рука
     // продолжает держать рацию, если длиннее (озвучка) — ждём и её, чтобы
     // субтитр не оборвался на середине.
-    private IEnumerator HoldBriefingPose()
+    private IEnumerator HoldBriefingPose(WalkieCallStage stage)
     {
+        BunkerStoryLine line = stage == WalkieCallStage.CombatBriefing ? combatBriefingLine : briefingLine;
+
         bool finished = subtitles == null;
 
-        if (subtitles != null) subtitles.ShowLine(briefingLine, () => finished = true, interrupt: true);
+        if (subtitles != null) subtitles.ShowLine(line, () => finished = true, interrupt: true);
 
-        float holdSeconds = Mathf.Max(0f, holdDuration);
+        // Рука держит рацию не меньше holdDuration и не меньше самой реплики:
+        // двухстрочный брифинг длится 7 секунд.
+        float lineSeconds = line != null ? Mathf.Max(0f, line.duration) : 0f;
+        float holdSeconds = Mathf.Max(Mathf.Max(0f, holdDuration), lineSeconds);
         float elapsed = 0f;
 
         while (elapsed < holdSeconds || !finished)
@@ -438,15 +502,32 @@ public class BunkerWalkieTalkieEvent : MonoBehaviour, IInteractable
 
     // Единая точка завершения разговора: сюда позже добавляется инвентарь
     // вместо возврата модели на стену.
-    private void FinishBriefing()
+    private void FinishBriefing(WalkieCallStage stage)
     {
-        if (briefingFinished) return;
-
-        briefingFinished = true;
         IsRinging = false;
 
         StopRing();
         SetGlow(false);
+
+        if (stage == WalkieCallStage.CombatBriefing)
+        {
+            if (combatFinished) return;
+
+            // Сначала событие (бейдж «Миссии» видит уже новую стадию), затем
+            // флаг на диск и разблокировка первой боевой миссии.
+            combatFinished = true;
+            CallStage = WalkieCallStage.None;
+
+            OnCommanderBriefingFinished?.Invoke();
+
+            if (progress != null) progress.MarkCombatBriefingDone();
+            return;
+        }
+
+        if (briefingFinished) return;
+
+        briefingFinished = true;
+        CallStage = WalkieCallStage.None;
 
         OnCommanderBriefingFinished?.Invoke();
 

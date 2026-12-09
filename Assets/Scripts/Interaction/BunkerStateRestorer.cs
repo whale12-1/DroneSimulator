@@ -19,6 +19,9 @@ public class BunkerStateRestorer : MonoBehaviour
     {
         EnsureGameplayState();
 
+        // Игрок в бункере — сессия реально началась, сейв можно создавать.
+        GameSave.MarkSessionActive();
+
         if (!MissionContext.ReturnedFromMission)
             return;
 

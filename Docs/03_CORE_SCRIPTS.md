@@ -37,7 +37,8 @@
 | `MissionContext` (static) | Текущая миссия и дрон, результат последней сессии (`LastResult`, `LastTimeElapsed`, `LastTargetsDestroyed`), флаг `ReturnedFromMission` | `MissionDefinition`, `DroneConfig` |
 | `MissionController` | «Исполнитель» миссии: таймер, подсчёт уничтоженных целей, условия победы (`DestroyAllTargets` / `SurviveTime` / `ReachPoint`), провал при потере всех дронов, запись результата, переход в `Debrief` | `DroneManager`, `MissionContext`, `ProgressService`, `GameStateMachine`, `GameEvents`, `MissionUIManager` |
 | `ProgressService` (static) | `progress.json`: записи по миссиям, очки, разблокировки, `ComputeScore`, `RecordResult`, `ResetProgress`. **С 28.11.2026** подчинён `ProgressPolicy.PersistProgress`: при `false` файл не читается и не пишется, `Data` — пустая память сессии, устаревший `progress.json` удаляется в `SubsystemRegistration` | `MissionDefinition`, `ProgressPolicy` |
-| `ProgressPolicy` (static) | **Новое (28.11.2026).** Единый выключатель сохранений прогресса: `PersistProgress = false` (тесты, прогресс только в памяти) / `true` (боевой режим). Настройки игрока (`settings.json`) не затрагивает | — |
+| `ProgressPolicy` (static) | Единый выключатель сохранений прогресса: `PersistProgress = true` (боевой режим, с 09.12.2026) / `false` (тесты, прогресс только в памяти). Настройки игрока (`settings.json`) не затрагивает | — |
+| `GameSave` (static, новое 09.12.2026) | Координатор сохранений: `SaveAll()` (progress.json + PlayerPrefs сюжета + время), `HasSave()` (ключ `BunkerSave.Exists`), `ResetAllProgress()` для «НОВОЙ ИГРЫ» и `Tools ▸ Reset Save Progress`, `SessionActive` против «фантомного» сейва из главного меню | `ProgressService`, `BunkerStoryProgress`, `BunkerTimeManager`, `ProgressPolicy` |
 | `SettingsData` | Модель настроек: `GraphicsSettings`, `AudioSettings`, `ControlSettings`, `GameplaySettings`, `KeyBinding` | — |
 | `SettingsApplier` (static) | Применение: `ApplyInstant` (звук) и `ApplyHeavy` (экран, качество, URP, постобработка, камеры) | `AudioApplier`, `GraphicsApplier`, `CameraApplier`, `PostFxRouter` |
 | `DebriefController` | Панель результата по событию `Debrief`, подсчёт очков, возврат на базу | `GameStateMachine`, `MissionContext`, `ProgressService`, `SceneLoader` |
@@ -50,21 +51,24 @@
 * `ProgressService` — статический, без событий: UI читает его напрямую (`MissionSelectScreen`, `MissionDetailsPanel`).
 * `MissionController` умеет 3 типа цели, но `ReachPoint` в текущих миссиях не используется (`reachPointTarget` = `null`).
 
-### 2.1 Режим «без сохранений» для тестов (28.11.2026)
+### 2.1 Сохранения игры: включённый режим (09.12.2026)
 
-Задача: каждый новый запуск игры / Play Mode начинается «как в первый раз», при этом прогресс внутри одной сессии и настройки игрока не теряются.
+Прогресс, сюжет и время бункера сохраняются на диск и восстанавливаются после перезапуска игры. Ответ за «есть ли сохранение» и точку сброса даёт `GameSave`.
 
 | Что | Как реализовано |
 |---|---|
-| Единый флаг | `ProgressPolicy.PersistProgress` (`Assets/Scripts/Data/ProgressPolicy.cs`) — сейчас `false`, значение `true` возвращает сохранения. `BunkerStoryProgress` дополнительно учитывает свой `persistProgress`: `PersistProgress => persistProgress && ProgressPolicy.PersistProgress` |
-| Прогресс миссий | `ProgressService`: при `false` `Data` не читает `progress.json`, `Save()` ничего не пишет; результат «Тренировки» и остальных миссий остаётся в статике `data` до конца сессии |
-| Сюжет бункера | `BunkerStoryProgress`: день/интро/брифинг живут в статике сессии, переходы `Bunker(main) → PreparingDemo → Bunker(main)` их сохраняют; `PlayerPrefs` не читается и не пишется, ключи `BunkerStory.*` вычищаются при первом входе |
-| Старт новой сессии | `[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]` в `ProgressService`, `MissionContext`, `BunkerStoryProgress`: обнуляют статику и удаляют устаревший `progress.json` (работает и при выключенном Domain Reload) |
+| Единый флаг | `ProgressPolicy.PersistProgress = true`; `BunkerStoryProgress` дополнительно учитывает свой `persistProgress` (в сцене `Bunker(main)` включён): `PersistProgress => persistProgress && ProgressPolicy.PersistProgress` |
+| Прогресс миссий | `ProgressService` читает и пишет `progress.json` (`completedMissionIds`, `unlockedMissionIds`, `totalScore`, `records[]`); `UnlockMission(id)` вызывается сюжетом при ответе на 2-й звонок |
+| Сюжет бункера | `BunkerStoryProgress`: `Day/IntroSeen/BriefingDone/RadioHintSeen/CombatBriefingDone/AcknowledgedDay/BriefingAcknowledged/CombatAck` в `PlayerPrefs`; сессионная статика с ленивой подгрузкой `EnsureSessionLoaded()` (нужна `ProgressService.IsUnlocked()` и `MissionGateValidator` до `Awake()` бункера) |
+| Игровое время | `BunkerTimeManager.AbsoluteMinutes` в PlayerPrefs; восстановление пересчитывает индекс утра, чтобы день не «прыгнул» |
+| Точки сохранения | `GameSave.SaveAll()`: раз в 12 с геймплея и на `OnApplicationPause(true)`/`OnApplicationQuit` (`BunkerTimeTicker`), после выгрузки сцены, после сна, в конце миссии, в дебрифе (в бункер/меню/повтор), при выходе из паузы в меню |
+| Защита от фантомного сейва | `GameSave.SaveAll()` пишет только при `SessionActive == true` (ставится при входе в бункер/миссию), поэтому открытие и закрытие `MainMenu` на чистом запуске ничего не создаёт |
+| Старт новой сессии | `[RuntimeInitializeOnLoadMethod(SubsystemRegistration)]` в `ProgressService`, `MissionContext`, `BunkerStoryProgress`, `BunkerTimeManager` обнуляют статику; сохранённые значения поднимаются из `progress.json` / PlayerPrefs |
 | Настройки игрока | Не тронуты: `settings.json` (`SettingsService`) читается и пишется как раньше |
 
-Возврат сохранений: `ProgressPolicy.PersistProgress = true` (и при необходимости `persistProgress = true` у `BunkerStoryProgress` в сцене `Bunker(main)`).
+Сброс: `GameSave.ResetAllProgress()` (кнопка «НОВАЯ ИГРА» и `Tools ▸ DroneSimulator ▸ Reset Save Progress`) удаляет `progress.json`, все `BunkerStory.*`, `BunkerTime.*`, `BunkerSave.*`. `PlayerPrefs.DeleteAll()` не используется.
 
-Проверено в Play Mode 28.11.2026: на старте `training_mission` не пройдена (`totalScore = 0`, `records = 0`), день 1, брифинг не пройден, рация звонит; после `RecordResult(Success)` в памяти `IsCompleted = true`, `progress.json` на диске отсутствует; после перезагрузки `Bunker(main)` в той же сессии день и брифинг сохранились; после `Stop → Play` всё снова чисто; `settings.json` (чувствительность мыши, мастер-громкость, FPS-счётчик) не изменился. Консоль — 0 ошибок.
+Проверено в Play Mode 09.12.2026: 1-й звонок (2 строки, 7 с) → сохранение создано; после «Тренировки» `FirstMission(Forest)` остаётся закрытой (`IsUnlocked = false`); 2-й звонок принят → `CombatBriefingDone = 1`, миссия открыта; перезапуск Play Mode восстановил день 1 и часы 09:17, интро и оба звонка не повторились; «НОВАЯ ИГРА» дала день 1, `06:00`, звенящую рацию, `totalScore = 0` и закрытую миссию, а `settings.json` остался байт-в-байт (тот же SHA-256 и mtime). Консоль — 0 ошибок.
 
 ---
 

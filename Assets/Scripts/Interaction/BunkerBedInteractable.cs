@@ -175,6 +175,9 @@ public class BunkerBedInteractable : MonoBehaviour, IInteractable
             }, interrupt: true);
         }
 
+        // Сон — точка сохранения: новый день и перемотанное время уходят на диск.
+        GameSave.SaveAll();
+
         sleeping = false;
     }
 

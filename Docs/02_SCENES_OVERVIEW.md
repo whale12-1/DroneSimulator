@@ -44,7 +44,7 @@
 | `MainMenuController` | `MainMenuController` | «Мозг» меню: навигация по панелям, запуск бункера, выход |
 | `Canvas` (Screen Space Overlay) | `Canvas`, `CanvasScaler`, `GraphicRaycaster` | Корневой UI |
 | `MainPanel` | `SimpleUIScreen` + `CanvasGroup` | Главная панель |
-| `PlayButton` / `SettingsButton` / `ExitButton` | `Button`, `Image`, `TMP_Text` | Кнопки (`OnOpenMissions`, `OnOpenSettings`, `OnExit`) |
+| `PlayButton` / `ContinueButton` / `NewGameButton` / `SettingsButton` / `ExitButton` | `Button`, `Image`, `TMP_Text`, `LayoutElement` | Кнопки старта и настройки: `OnOpenMissions`, `OnContinueGame`, `OnNewGame`, `OnOpenSettings`, `OnExit` |
 | `MissionSelectPanel` (prefab instance) | `MissionSelectScreen` | Панель миссий; **в меню не открывается** |
 | `SettingsPanel` (prefab instance) | `SettingsPanel`, `SettingsListBuilder` | Панель настроек |
 | `VideoBackground` | `VideoPlayer` + `RawImage` → `MenuVideoRT` | Видео-фон (`Art/Videos/24e0aa0c-….mp4`) |
@@ -58,7 +58,16 @@
 **Ассеты:** `Resources/MissionRegistry.asset`, `Prefabs/UI/MissionSelectPanel.prefab`, `Prefabs/UI/SettingsPanel.prefab`, `Materials/DefaultUI.mat`, `Art/Videos/MenuVideoRT.renderTexture`, `HUF Pack.png`.
 
 **Вход:** из `Boot` (`SceneLoader.LoadAsync("MainMenu")`).
-**Выход:** `Play` → `Bunker(main)`; `Exit` → `Application.Quit()` (в редакторе — остановка Play).
+**Выход:** `ИГРАТЬ` / `ПРОДОЛЖИТЬ` / `НОВАЯ ИГРА` → `Bunker(main)`; `Exit` → `Application.Quit()` (в редакторе — остановка Play).
+
+**Сохранения в меню (09.12.2026).** `MainMenuController.Start()` → `RefreshSaveButtons()` показывает ровно один набор кнопок:
+
+| `GameSave.HasSave()` | Видно | Скрыто |
+|---|---|---|
+| `false` | `PlayButton` («Играть») | `ContinueButton`, `NewGameButton` |
+| `true` | `ContinueButton` («ПРОДОЛЖИТЬ»), `NewGameButton` («НОВАЯ ИГРА») | `PlayButton` |
+
+`PlayButton` и `ContinueButton` грузят бункер одним и тем же `LoadBunker()`. «НОВАЯ ИГРА» требует двойного клика в течение 3 с (подпись меняется на «НОВАЯ ИГРА?») и вызывает `GameSave.ResetAllProgress()` — чистит только игровой прогресс, `settings.json` не трогает. Кнопки собирает идемпотентный билдер `Tools ▸ DroneSimulator ▸ UI ▸ Build MainMenu Save Buttons` (`Assets/Scripts/Editor/MainMenuSaveButtonsBuilder.cs`) клонированием `PlayButton`.
 
 **Заметки (важно):**
 
@@ -152,7 +161,7 @@
 | Объект | Скрипт | Поведение |
 |---|---|---|
 | `Prop_MilitaryBed` | `BunkerBedInteractable` | Подсказка `E — Спать`; затемнение через `ScreenFader`, на чёрном экране — ускоренная прокрутка часов до `06:00` (`BunkerTimeManager`), управление отключается только на время перехода, затем `BunkerStoryProgress.AdvanceDay()` → `OnDayPassed(newDay)` и субтитр «День N.» (см. §3.3) |
-| `Prop_WalkieTalkie` | `BunkerWalkieTalkieEvent` | Первый запуск: реплика героя «Я в бункере, что мне делать?» → звонок (луп) + пульсирующий `Point Light`; `E — Взять рацию` → вес слоя `WalkieArmLayer` у родной правой руки `SWAT` плавно растёт `0 → 1` за 0.2 с, в слое играет обрезанный `WalkieReach`, захват срабатывает по фактическому концу клипа (`normalizedTime ≈ 1`) → рация переносится в `WalkieTalkieHandAnchor` (родная кость `mixamorig:RightHand`) → `CrossFade` в застывшую позу `WalkieHold` и **ровно 5 с** удержания под реплику командира «Ну что, салага, готов к службе?» → рука с рацией снова протягивается к панели (`WalkieReach 0 → 1`), в точке максимального выноса рация возвращается на стену, и только потом пустая рука опускается (`WalkieReach 1 → 0` + вес слоя `1 → 0`) → `OnCommanderBriefingFinished` (см. §3.6) |
+| `Prop_WalkieTalkie` | `BunkerWalkieTalkieEvent` | Первый запуск: реплика героя «Я в бункере, что мне делать?» → звонок (луп) + пульсирующий `Point Light`; `E — Взять рацию` → вес слоя `WalkieArmLayer` у родной правой руки `SWAT` плавно растёт `0 → 1` за 0.2 с, в слое играет обрезанный `WalkieReach`, захват срабатывает по фактическому концу клипа (`normalizedTime ≈ 1`) → рация переносится в `WalkieTalkieHandAnchor` (родная кость `mixamorig:RightHand`) → `CrossFade` в застывшую позу `WalkieHold` и удержание под двухстрочную реплику командира «Ну что, салага, готов к службе?\nСадись за терминал — начни с инструктажа.» (`duration = 7` с) → рука с рацией снова протягивается к панели (`WalkieReach 0 → 1`), в точке максимального выноса рация возвращается на стену, и только потом пустая рука опускается (`WalkieReach 1 → 0` + вес слоя `1 → 0`) → `OnCommanderBriefingFinished` (см. §3.6). **С 09.12.2026** после прохождения «Тренировки» рация звонит **второй раз** (`combatBriefingLine`, `duration = 7` с): «Хорош, солдат, теперь ты готов к боевым действиям.\nДля тебя есть задание — пройди первую миссию.»; ответ на этот звонок открывает `FirstMission(Forest)` (см. §3.10) |
 | `Prop_RadioReceiver` | `BunkerRadioController` | `E` — вкл/выкл с плавным фейдом и подсветкой шкалы; `R` / колесо мыши — переключение волны по кругу со щелчком; пустой список треков → процедурный радиошум без ошибок. Одноразовая реплика-подсказка о приёмнике после интро **отключена** (`showFirstEntryHint = false`, `firstEntryLine.text` пуст) — сам объект, коллайдер и интерактив не менялись |
 
 Дети пропсов, созданные в сцене: `RingAudio` (`AudioSource`, шина `SFX`), `GlowLight` (`Point Light`) у рации; `RadioSpeaker` (`AudioSource`, шина `RadioMusic`), `SwitchClick` (`AudioSource`, шина `SFX`), `DialLight` (`Point Light`) у радио.
@@ -188,7 +197,7 @@ API `BunkerTimeManager`: свойства `CurrentHour`, `CurrentMinute`, `Total
 
 | Что | Значение |
 |---|---|
-| `StorySubtitles` RectTransform | `anchorMin/Max (0.5, 0)`, `pivot (0.5, 0)`, `anchoredPosition (0, 64)`, `sizeDelta (1120, 132)`, сиблинг-индекс 3 |
+| `StorySubtitles` RectTransform | `anchorMin/Max (0.5, 0)`, `pivot (0.5, 0)`, `anchoredPosition (0, 64)`, `sizeDelta (1120, 176)`, сиблинг-индекс 3 (с 09.12.2026 высота 176 вместо 132 — под двухстрочные реплики; `BunkerStorySubtitles.FitPlateToText()` дополнительно растит плашку под фактический текст) |
 | Страховка | `BunkerStorySubtitles.EnsureOnScreenLayout()` в `Start()`: если bounds плашки вышли за канвас, она возвращается к `defaultBottomOffset = 64` с записью в консоль |
 | Реплики | `firstRunLine` — `Персонаж / «Я в бункере, что мне делать?» / 4 с`; `briefingLine` — `Командир / «Ну что, салага, готов к службе?» / 5 с` (и дефолты в коде, и значения в сцене) |
 
@@ -323,6 +332,25 @@ API `BunkerTimeManager`: свойства `CurrentHour`, `CurrentMinute`, `Total
 **Сборка.** `Tools ▸ DroneSimulator ▸ Bunker ▸ Build Atmosphere and Badge (Bunker)` (`Assets/Scripts/Editor/BunkerPolishBuilder.cs`) — идемпотентно создаёт пылинки, вешает мерцание на две лампы и собирает бейдж; отдельные пункты для пылинок/ламп/бейджа. Правки футера, панели миссий и кадрирования витрины внесены в сцену напрямую и описаны в этой таблице.
 
 **Проверка (Play Mode, 28.11.2026):** `ComputerOS` → `timeScale 1`, время `06:07 → 06:14`, `DesktopClock alpha 1`; `Alt+Tab` при открытом столе — курсор остаётся `None`; пауза → `timeScale 0`, `AudioListener.pause = true`, субтитр заморожен на `alpha 0.044` и время стоит на `06:05`, после `Resume()` — `1 / false`; `Esc` при `bed.IsSleeping = true` не открывает паузу (при `false` — открывает); `interrupt` оставляет на экране только новую реплику; бейдж: `0 → 1` после брифинга, `0` после открытия «Миссий», `1` после `AdvanceDay`; магазин: подсказки `alpha 0`, дрон-разведчик вьюпорт `(0.314, 0.440)`, ширина `0.209`, правый край `0.419` (< `0.615`), `min.y = −0.565` (19.3 см над столом), страйк — `(0.314, 0.436)`, `min.y = −0.650` (10.8 см); после закрытия `DroneShopStage = 0`; мерцание: `baseIntensity = 4`, просадки `0.610 / 0.584`, возврат ровно `4.000`; прицел снова `alpha 1` после закрытия ОС. Консоль — **0 ошибок** после компиляции и после прогона.
+
+---
+
+### 3.10 Сохранения игры и второй звонок командира (09.12.2026)
+
+Сюжет бункера стал персистентным: `ProgressPolicy.PersistProgress = true`, у `BunkerStoryProgress` в сцене `persistProgress: 1`, день/интро/брифинги/бейджи и игровое время пишутся на диск через `GameSave.SaveAll()` (переход между сценами, сон, конец миссии, выход в меню, `OnApplicationQuit`/`OnApplicationPause`, раз в 12 с геймплея).
+
+| Что | Где хранится | Ключи / поля |
+|---|---|---|
+| Миссии, очки, рекорды, разблокировки | `progress.json` | `ProgressService` (`completedMissionIds`, `unlockedMissionIds`, `totalScore`, `records[]`) |
+| Сюжет бункера | PlayerPrefs | `BunkerStory.Day/IntroSeen/BriefingDone/RadioHintSeen`, новые `BunkerStory.CombatBriefingDone/AcknowledgedDay/BriefingAcknowledged/CombatAck` |
+| Игровое время | PlayerPrefs | `BunkerTime.AbsoluteMinutes` (`BunkerTimeManager.SaveSession`) |
+| Признак «есть сохранение» | PlayerPrefs | `BunkerSave.Exists`, `BunkerSave.Schema` |
+
+**Второй звонок.** `BunkerWalkieTalkieEvent` получил стадию `WalkieCallStage { None, IntroBriefing, CombatBriefing }`. После возврата из «Тренировки» (`ProgressService.IsCompleted("training_mission")`) и пока `CombatBriefingDone == false`, `BunkerWalkieTalkieEvent.Start()` запускает `CombatCallRoutine()`: ждёт завершения `BunkerStateRestorer.IsRestoring`, пауза `combatCallDelay = 1.5` с и обычный звонок рации. По `E` играет `combatBriefingLine`, после чего `BunkerStoryProgress.MarkCombatBriefingDone()` ставит флаг, пишет его на диск и вызывает `ProgressService.UnlockMission("mission_1")`, а `DesktopIconBadge` зажигает бейдж «Миссии».
+
+**Гейт миссии.** У `MissionDefinition` появилось поле `requiresCombatBriefing` (включено у `Resources/Missions/Mission2.asset`): `ProgressService.IsUnlocked()` возвращает `false`, пока `!BunkerStoryProgress.IsCombatBriefingDone`. В `MissionDetailsPanel` для такой миссии выводится «ДОЖДИТЕСЬ ЗВОНКА КОМАНДИРА В БУНКЕРЕ». Проверка — `Tools ▸ DroneSimulator ▸ Missions ▸ 1. Validate Mission Gating` (симулирует три состояния: без тренировки, с тренировкой без звонка, с тренировкой и звонком).
+
+**Сброс.** `Tools ▸ DroneSimulator ▸ Reset Save Progress` и кнопка «НОВАЯ ИГРА» вызывают `GameSave.ResetAllProgress()`: удаляются `progress.json`, все `BunkerStory.*`, `BunkerTime.*` и `BunkerSave.*`. `PlayerPrefs.DeleteAll()` не используется — `settings.json` и настройки игрока остаются нетронутыми.
 
 ---
 

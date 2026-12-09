@@ -245,6 +245,16 @@ public class MissionDetailsPanel : MonoBehaviour
 
         if (!isUnlocked)
         {
+            // Боевая миссия ждёт не только «Тренировку», но и второй звонок
+            // командира — говорим об этом прямо, а не показываем prerequisites.
+            if (mission.requiresCombatBriefing && !BunkerStoryProgress.IsCombatBriefingDone)
+            {
+                noteText.text = "ДОЖДИТЕСЬ ЗВОНКА КОМАНДИРА В БУНКЕРЕ";
+                noteText.color = new Color(1f, 1f, 1f, 0.85f);
+                noteText.gameObject.SetActive(true);
+                return;
+            }
+
             string required = BuildRequiredList(mission);
             noteText.text = string.IsNullOrEmpty(required) ? "ТРЕБУЕТСЯ ДОСТУП" : $"ТРЕБУЕТСЯ: пройти «{required}»";
             noteText.color = new Color(1f, 1f, 1f, 0.85f);

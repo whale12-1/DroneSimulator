@@ -8,6 +8,9 @@ public class MainMenuController : MonoBehaviour
     // Срок, в течение которого «Выйти?» на кнопке ждёт подтверждения.
     private const float ExitConfirmSeconds = 3f;
 
+    // Срок подтверждения «НОВАЯ ИГРА?».
+    private const float NewGameConfirmSeconds = 3f;
+
     [Header("Данные")]
     [SerializeField] private MissionRegistry registry;
 
@@ -15,12 +18,24 @@ public class MainMenuController : MonoBehaviour
     [SerializeField] private UIScreen mainPanel;
     [SerializeField] private SettingsPanel settings;
 
+    [Header("Сохранение игры")]
+    [Tooltip("Кнопка «ПРОДОЛЖИТЬ»: видна только при наличии сохранения.")]
+    [SerializeField] private Button continueButton;
+    [Tooltip("Кнопка «НОВАЯ ИГРА»: видна только при наличии сохранения.")]
+    [SerializeField] private Button newGameButton;
+    [Tooltip("Кнопка «ИГРАТЬ» (обычный старт): видна только когда сохранения нет.")]
+    [SerializeField] private Button playButton;
+
     [Header("Отладка")]
     [SerializeField] private bool verboseLogging = true;
 
     private TMP_Text exitLabel;
     private string exitLabelDefault = "Выход";
     private float exitConfirmDeadline = -1f;
+
+    private TMP_Text newGameLabel;
+    private string newGameLabelDefault = "НОВАЯ ИГРА";
+    private float newGameConfirmDeadline = -1f;
 
     private void Start()
     {
@@ -35,6 +50,7 @@ public class MainMenuController : MonoBehaviour
         if (mainPanel != null) UISoundService.Attach(mainPanel.gameObject);
 
         ResolveExitLabel();
+        ResolveSaveButtons();
 
         if (GameStateMachine.Current != GameState.MainMenu)
         {
@@ -47,11 +63,13 @@ public class MainMenuController : MonoBehaviour
         }
 
         ShowMainPanel();
+        RefreshSaveButtons();
     }
 
     private void Update()
     {
         UpdateExitConfirmation();
+        UpdateNewGameConfirmation();
 
         Keyboard keyboard = Keyboard.current;
 
@@ -59,6 +77,10 @@ public class MainMenuController : MonoBehaviour
         // открытых настроек не делал ничего.
         if (exitConfirmDeadline > 0f && keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
             CancelExitConfirmation();
+
+        // Esc также снимает подтверждение «НОВАЯ ИГРА?».
+        if (newGameConfirmDeadline > 0f && keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
+            CancelNewGameConfirmation();
 
         if (settings == null || !settings.IsOpen) return;
 
@@ -79,12 +101,48 @@ public class MainMenuController : MonoBehaviour
         CancelExitConfirmation();
     }
 
-    // Вызывается с кнопки PlayButton
+    // Вызывается с кнопки PlayButton (обычный старт, когда сохранения нет)
     public void OnOpenMissions()
     {
         Log("OnOpenMissions() — кнопка нажата");
+        LoadBunker();
+    }
+
+    // ------------------ Сохранение: «ПРОДОЛЖИТЬ» / «НОВАЯ ИГРА» ------------------
+
+    // Кнопка «ПРОДОЛЖИТЬ»: бункер загружается с сохранённым днём, временем и сюжетом.
+    public void OnContinueGame()
+    {
+        Log("OnContinueGame() — продолжаем сохранённую игру");
+        LoadBunker();
+    }
+
+    // Кнопка «НОВАЯ ИГРА»: первый клик взводит подтверждение, повторный в течение
+    // 3 секунд чистит игровой прогресс и запускает бункер с нуля. Настройки
+    // игрока (settings.json) при этом не сбрасываются.
+    public void OnNewGame()
+    {
+        if (newGameConfirmDeadline > 0f && Time.unscaledTime <= newGameConfirmDeadline)
+        {
+            CancelNewGameConfirmation();
+            Log("OnNewGame() — подтверждено, сбрасываем игровой прогресс");
+
+            GameSave.ResetAllProgress();
+            LoadBunker();
+            return;
+        }
 
         CancelExitConfirmation();
+        newGameConfirmDeadline = Time.unscaledTime + NewGameConfirmSeconds;
+        if (newGameLabel != null) newGameLabel.text = "НОВАЯ ИГРА?";
+    }
+
+    // Общий вход в бункер для «ИГРАТЬ», «ПРОДОЛЖИТЬ» и «НОВОЙ ИГРЫ».
+    private void LoadBunker()
+    {
+        CancelExitConfirmation();
+        CancelNewGameConfirmation();
+
         MissionContext.ReturnedFromMission = false;
 
         if (GameStateMachine.CanTransitionTo(GameState.Loading))
@@ -92,10 +150,72 @@ public class MainMenuController : MonoBehaviour
         else
             Debug.LogWarning($"[MainMenu] Переход в Loading запрещён из {GameStateMachine.Current}");
 
+        SceneLoader.EnsureInstance();
+
         if (SceneLoader.Instance != null)
             SceneLoader.Instance.LoadAsync("Bunker(main)");
         else
             Debug.LogError("[MainMenu] SceneLoader.Instance == null.");
+    }
+
+    // Пока сохранения нет — только «ИГРАТЬ». Когда есть — «ПРОДОЛЖИТЬ» и
+    // «НОВАЯ ИГРА», а «ИГРАТЬ» скрывается, чтобы не было двух стартов.
+    private void RefreshSaveButtons()
+    {
+        CancelNewGameConfirmation();
+
+        bool hasSave = GameSave.HasSave();
+
+        if (playButton != null) playButton.gameObject.SetActive(!hasSave);
+        if (continueButton != null) continueButton.gameObject.SetActive(hasSave);
+        if (newGameButton != null) newGameButton.gameObject.SetActive(hasSave);
+
+        Log($"Сохранение: {(hasSave ? "есть" : "нет")} → ИГРАТЬ = {!hasSave}, ПРОДОЛЖИТЬ = {hasSave}, НОВАЯ ИГРА = {hasSave}");
+    }
+
+    private void UpdateNewGameConfirmation()
+    {
+        if (newGameConfirmDeadline < 0f) return;
+        if (Time.unscaledTime < newGameConfirmDeadline) return;
+
+        CancelNewGameConfirmation();
+    }
+
+    private void CancelNewGameConfirmation()
+    {
+        newGameConfirmDeadline = -1f;
+        if (newGameLabel != null) newGameLabel.text = newGameLabelDefault;
+    }
+
+    // Кнопки ищутся по имени внутри главной панели: сериализованные ссылки
+    // подставляет билдер главного меню, но меню обязано работать и без них.
+    private void ResolveSaveButtons()
+    {
+        if (mainPanel == null) return;
+
+        if (playButton == null) playButton = FindButtonByName("PlayButton");
+        if (continueButton == null) continueButton = FindButtonByName("ContinueButton");
+        if (newGameButton == null) newGameButton = FindButtonByName("NewGameButton");
+
+        if (newGameButton != null)
+        {
+            newGameLabel = newGameButton.GetComponentInChildren<TMP_Text>(true);
+            if (newGameLabel != null && !string.IsNullOrEmpty(newGameLabel.text))
+                newGameLabelDefault = newGameLabel.text;
+        }
+    }
+
+    private Button FindButtonByName(string buttonName)
+    {
+        if (mainPanel == null) return null;
+
+        Button[] buttons = mainPanel.GetComponentsInChildren<Button>(true);
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            if (buttons[i] != null && buttons[i].name == buttonName) return buttons[i];
+        }
+
+        return null;
     }
 
     // Вызывается с кнопки SettingsButton
@@ -209,7 +329,10 @@ public class MainMenuController : MonoBehaviour
     {
         Log($"StateChanged: {prev} → {next}");
         if (next == GameState.MainMenu)
+        {
             ShowMainPanel();
+            RefreshSaveButtons();
+        }
     }
 
     // Гарантированный возврат главной панели при закрытии настроек (X или Esc),

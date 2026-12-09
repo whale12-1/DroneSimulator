@@ -94,13 +94,23 @@ public class DesktopIconBadge : MonoBehaviour
         if (briefing != null && briefing.IsBriefingFinished && !BunkerStoryProgress.IsBriefingAcknowledged)
             unread = true;
 
+        // Второй звонок командира (после «Тренировки»): бейдж держится, пока
+        // игрок не откроет «Миссии», в том числе после перезапуска игры.
+        if (briefing != null && briefing.IsCombatBriefingFinished && !BunkerStoryProgress.IsCombatAcknowledged)
+            unread = true;
+
         SetUnread(unread);
     }
 
     private void HandleBriefingFinished()
     {
-        // Брифинг отработан: пока раздел не открыт, кружок горит.
-        BunkerStoryProgress.MarkBriefingUnacknowledged();
+        // Звонок отработан: пока раздел не открыт, кружок горит. Второй звонок
+        // командира подсвечивает бейдж отдельным флагом.
+        if (briefing != null && briefing.IsCombatBriefingFinished)
+            BunkerStoryProgress.MarkCombatUnacknowledged();
+        else
+            BunkerStoryProgress.MarkBriefingUnacknowledged();
+
         SetUnread(true);
     }
 

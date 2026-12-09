@@ -77,6 +77,9 @@ public class MissionController : MonoBehaviour
         // открывался: переход Boot → Debrief запрещён матрицей состояний.
         GameStateBootstrap.EnsureGameplayState();
 
+        // Игрок в миссии — сессия реально началась, сейв можно создавать.
+        GameSave.MarkSessionActive();
+
         mission = MissionContext.Current;
         startTime = Time.time;
         isEnded = false;
@@ -423,6 +426,9 @@ public class MissionController : MonoBehaviour
 
         if (mission != null)
             ProgressService.RecordResult(mission, result, timeElapsed, targetsDestroyed);
+
+        // Фиксируем на диск время/день бункера и сюжетные флаги сразу после разбора.
+        GameSave.SaveAll();
 
         // Из паузы прямой переход в Debrief матрицей запрещён: сначала Gameplay.
         if (GameStateMachine.Current == GameState.Paused && GameStateMachine.CanTransitionTo(GameState.Gameplay))

@@ -21,6 +21,9 @@ using UnityEngine;
 // игрок не спал, а просто дождался утра — в том числе во время миссии.
 public class BunkerTimeManager : MonoBehaviour
 {
+    // Ключ сохранения игрового времени: монотонные игровые минуты от начала игры.
+    public const string AbsoluteMinutesKey = "BunkerTime.AbsoluteMinutes";
+
     private const int MinutesPerDay = 24 * 60;
     private const int DefaultStartHour = 6;
     private const int DefaultStartMinute = 0;
@@ -119,17 +122,21 @@ public class BunkerTimeManager : MonoBehaviour
         sessionMorningHour = Mathf.Clamp(morningHour, 0, 23);
         sessionAdvanceDayAtMorning = advanceDayAtMorning;
 
-        // Первый вход в сессии задаёт стартовое время. Возврат из миссии
-        // состояние НЕ сбрасывает: время шло, пока игрок был на задании.
+        // Первый вход в сессии: восстанавливаем сохранённое время, а если
+        // сохранения нет — стартуем с 06:00. Возврат из миссии состояние НЕ
+        // сбрасывает: время шло, пока игрок был на задании.
         if (!sessionInitialized)
         {
-            ResetToStartTime();
+            if (!TryRestoreFromDisk()) ResetToStartTime();
         }
         else
         {
             OnMinuteChanged?.Invoke(sessionHour, sessionMinute);
             Log($"Сессия продолжена: {FormattedTime}, день {BunkerStoryProgress.SessionDay}");
         }
+
+        // Игрок в бункере — сессия реально началась, сейв можно создавать.
+        GameSave.MarkSessionActive();
     }
 
     private void OnEnable()
@@ -160,6 +167,58 @@ public class BunkerTimeManager : MonoBehaviour
         SetSessionClock(total, force: true);
 
         Log($"Время установлено: {FormattedTime} (1 сек = {sessionMinutesPerRealSecond:0.##} мин)");
+    }
+
+    // ---------------------------------------------------------- сохранение часов
+
+    /// <summary>Есть ли на диске сохранённое время.</summary>
+    public static bool HasPersistedTime => ProgressPolicy.PersistProgress && PlayerPrefs.HasKey(AbsoluteMinutesKey);
+
+    // Сохранение часов. Вызывается GameSave.SaveAll() из точек сохранения.
+    public static void SaveSession()
+    {
+        if (!ProgressPolicy.PersistProgress) return;
+        if (!sessionInitialized) return;
+
+        PlayerPrefs.SetInt(AbsoluteMinutesKey, (int)sessionAbsoluteMinutes);
+        PlayerPrefs.Save();
+    }
+
+    // «НОВАЯ ИГРА»: часы снова начинаются с 06:00 первого дня.
+    // События не обнуляем — на них держатся подписки HUD бункера.
+    public static void ResetPersistedTime()
+    {
+        PlayerPrefs.DeleteKey(AbsoluteMinutesKey);
+        PlayerPrefs.Save();
+
+        sessionAbsoluteMinutes = DefaultStartHour * 60 + DefaultStartMinute;
+        sessionAccumulator = 0f;
+        sessionLastMorningIndex = MorningIndexAt(sessionAbsoluteMinutes);
+        sessionHour = DefaultStartHour;
+        sessionMinute = DefaultStartMinute;
+        sessionSleeping = false;
+        sessionInitialized = false;
+    }
+
+    // Восстановление часов из PlayerPrefs на старте игры. Индекс утра
+    // пересчитывается от абсолютных минут, иначе первый же тик «прожил» бы сутки.
+    private static bool TryRestoreFromDisk()
+    {
+        if (!ProgressPolicy.PersistProgress) return false;
+        if (!PlayerPrefs.HasKey(AbsoluteMinutesKey)) return false;
+
+        long minutes = PlayerPrefs.GetInt(AbsoluteMinutesKey, DefaultStartHour * 60);
+
+        sessionAbsoluteMinutes = minutes;
+        sessionAccumulator = 0f;
+        sessionLastMorningIndex = MorningIndexAt(sessionAbsoluteMinutes);
+        sessionSleeping = false;
+        sessionInitialized = true;
+        SetSessionClock((int)(sessionAbsoluteMinutes % MinutesPerDay), force: true);
+
+        Debug.Log($"[BunkerTime] Время восстановлено из сохранения: " +
+                  $"{FormatClock(sessionHour, sessionMinute)}, день {BunkerStoryProgress.SessionDay}");
+        return true;
     }
 
     // Прямая установка часов и минут. Сутки не меняются: переход через утро

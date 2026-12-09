@@ -45,6 +45,11 @@ public class BunkerStorySubtitles : MonoBehaviour
     private readonly Queue<Entry> pending = new Queue<Entry>();
     private Coroutine pump;
 
+    // Плашка субтитров: её высота подстраивается под двухстрочные реплики.
+    private const float PlatePadding = 34f;
+    private RectTransform plateRect;
+    private float basePlateHeight = 132f;
+
     // Реплика, которая сейчас на экране: её callback вызывается даже при обрыве
     // через Hide(), иначе ожидания рации (IntroThenRing, HoldBriefingPose) повиснут.
     private Entry current;
@@ -73,6 +78,17 @@ public class BunkerStorySubtitles : MonoBehaviour
         {
             voiceSource.playOnAwake = false;
             voiceSource.loop = false;
+        }
+
+        // Двухстрочные реплики командира не должны обрезаться: перенос слов
+        // включён, текст не маскируется, а высота плашки подстраивается ниже.
+        plateRect = transform as RectTransform;
+        if (plateRect != null) basePlateHeight = plateRect.sizeDelta.y;
+
+        if (lineText != null)
+        {
+            lineText.textWrappingMode = TextWrappingModes.Normal;
+            lineText.overflowMode = TextOverflowModes.Overflow;
         }
     }
 
@@ -189,6 +205,8 @@ public class BunkerStorySubtitles : MonoBehaviour
         if (speakerText != null) speakerText.text = line.speaker;
         if (lineText != null) lineText.text = line.text;
 
+        FitPlateToText();
+
         float duration = line.duration > 0.01f ? line.duration : defaultDuration;
 
         if (voiceSource != null && line.voice != null)
@@ -207,6 +225,25 @@ public class BunkerStorySubtitles : MonoBehaviour
         if (voiceSource != null) voiceSource.Stop();
 
         IsPlaying = false;
+    }
+
+    // Высота плашки подстраивается под фактический текст: двухстрочные реплики
+    // командира выше стандартной однострочной и обрезаться не должны.
+    private void FitPlateToText()
+    {
+        if (plateRect == null || lineText == null) return;
+
+        float width = lineText.rectTransform.rect.width;
+        if (width <= 1f) return;
+
+        float textHeight = lineText.GetPreferredValues(lineText.text, width, 0f).y;
+        float speakerHeight = speakerText != null ? speakerText.preferredHeight : 0f;
+
+        float needed = textHeight + speakerHeight + PlatePadding;
+        float target = Mathf.Max(basePlateHeight, needed);
+
+        if (Mathf.Abs(plateRect.sizeDelta.y - target) > 0.5f)
+            plateRect.sizeDelta = new Vector2(plateRect.sizeDelta.x, target);
     }
 
     // Пауза реплики. В бункере время scaled: пауза замораживает и субтитр,

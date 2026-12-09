@@ -51,12 +51,16 @@ public static class MissionGateValidator
             return;
         }
 
+        if (!mission2.requiresCombatBriefing)
+            Debug.LogWarning("[MissionGate] У Mission2 выключен requiresCombatBriefing: сюжетный гейт второго звонка не применяется.");
+
         SaveData data = ProgressService.Data;
         List<string> completed = data.completedMissionIds;
         List<string> unlocked = data.unlockedMissionIds;
 
         bool currentCompleted = ProgressService.IsCompleted(mission1);
         bool currentUnlocked = ProgressService.IsUnlocked(mission2);
+        bool storyFlagBackup = BunkerStoryProgress.IsCombatBriefingDone;
 
         List<string> completedBackup = new List<string>(completed);
         List<string> unlockedBackup = new List<string>(unlocked);
@@ -65,26 +69,38 @@ public static class MissionGateValidator
         completed.Remove(mission2.id);
         unlocked.Remove(mission1.id);
         unlocked.Remove(mission2.id);
+
+        // 1) Ни тренировки, ни второго звонка — миссия закрыта.
+        BunkerStoryProgress.ForceCombatBriefingDoneForTests(false);
         bool unlockedWithoutPrerequisite = ProgressService.IsUnlocked(mission2);
 
+        // 2) Тренировка пройдена, но игрок не ответил на второй звонок — закрыта.
         completed.Add(mission1.id);
-        bool unlockedAfterPrerequisite = ProgressService.IsUnlocked(mission2);
+        bool unlockedWithoutStoryCall = ProgressService.IsUnlocked(mission2);
+
+        // 3) Тренировка пройдена и звонок принят — открыта.
+        BunkerStoryProgress.ForceCombatBriefingDoneForTests(true);
+        bool unlockedAfterStoryCall = ProgressService.IsUnlocked(mission2);
 
         completed.Clear();
         completed.AddRange(completedBackup);
         unlocked.Clear();
         unlocked.AddRange(unlockedBackup);
+        BunkerStoryProgress.ForceCombatBriefingDoneForTests(storyFlagBackup);
 
         Debug.Log($"[MissionGate] Сохранение: Mission1 пройдена = {currentCompleted}, IsUnlocked(Mission2) = {currentUnlocked}");
         Debug.Log($"[MissionGate] Симуляция без Mission1: IsUnlocked(Mission2) = {unlockedWithoutPrerequisite} (ожидается False)");
-        Debug.Log($"[MissionGate] Симуляция с пройденной Mission1: IsUnlocked(Mission2) = {unlockedAfterPrerequisite} (ожидается True)");
+        Debug.Log($"[MissionGate] Симуляция с Mission1, но без 2-го звонка: IsUnlocked(Mission2) = {unlockedWithoutStoryCall} (ожидается False)");
+        Debug.Log($"[MissionGate] Симуляция с Mission1 и принятым 2-м звонком: IsUnlocked(Mission2) = {unlockedAfterStoryCall} (ожидается True)");
 
-        if (!unlockedWithoutPrerequisite && unlockedAfterPrerequisite)
+        if (!unlockedWithoutPrerequisite && !unlockedWithoutStoryCall && unlockedAfterStoryCall)
         {
-            Debug.Log("<color=lime>[MissionGate]</color> Гейтинг миссий работает: Mission2 заблокирована до прохождения Mission1.");
+            Debug.Log("<color=lime>[MissionGate]</color> Гейтинг миссий работает: Mission2 закрыта до прохождения Mission1 " +
+                      "и до ответа на второй звонок командира.");
             return;
         }
 
-        Debug.LogError("[MissionGate] Гейтинг миссий НЕ работает: проверьте prerequisites и ProgressService.IsUnlocked.");
+        Debug.LogError("[MissionGate] Гейтинг миссий НЕ работает: проверьте prerequisites, requiresCombatBriefing и " +
+                       "ProgressService.IsUnlocked.");
     }
 }

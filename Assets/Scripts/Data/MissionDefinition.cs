@@ -25,6 +25,9 @@ public class MissionDefinition : ScriptableObject
 
     [Header("Прогрессия")]
     public MissionDefinition[] prerequisites;   // открывается после этих
+    [Tooltip("Миссия открывается только после того, как игрок принял второй звонок командира в бункере " +
+             "(BunkerStoryProgress.CombatBriefingDone). Без этого флага prerequisite-ов достаточно.")]
+    public bool requiresCombatBriefing;
     public int rewardPoints = 100;
 }
 

@@ -1412,3 +1412,47 @@ Play Mode (03.12.2026): `Boot → MainMenu` (FSM `MainMenu`), `Play → Bunker(m
 **Не тронуто:** сцены `Boot.unity`, `MainMenu.unity`, `Bunker(main).unity`, `PreparingDemo.unity`; `ProjectSettings/ProjectSettings.asset`; `Packages/*`; физика полёта (PID, скорость, инерция); `ProgressPolicy.PersistProgress = false`; `FpsCounterHud`; стиль `MissionHUD`/`SubtitlePanel`; аудиосистема; префабы моделей и `btrWithCopeCage.prefab` (ХП БТР по-прежнему правится override-ом в сцене); `Mission2.asset` (4 ударных борта осталось).
 
 
+
+---
+
+## 28. Сохранения игры, «ПРОДОЛЖИТЬ / НОВАЯ ИГРА» и второй звонок командира (09.12.2026)
+
+Задача: включить и достроить систему сохранений (прогресс, сюжет, время бункера) и добавить второй сюжетный звонок командира, который открывает `FirstMission(Forest)`.
+
+### 28.1 Что сделано
+
+| Область | Изменение |
+|---|---|
+| Персистентность | `ProgressPolicy.PersistProgress = true`; в сцене `Bunker(main)` у `BunkerStoryProgress` включён `persistProgress` |
+| Координатор сохранений | Новый `Assets/Scripts/Data/GameSave.cs`: `SaveAll()`, `HasSave()`, `ResetAllProgress()`, ключи `BunkerSave.Exists/Schema`, флаг `SessionActive` (не даёт создать сейв из главного меню на чистом запуске) |
+| Сюжет | `BunkerStoryProgress`: новые флаги и ключи `BunkerStory.CombatBriefingDone`, `AcknowledgedDay`, `BriefingAcknowledged`, `CombatAck`; ленивая загрузка `EnsureSessionLoaded()` в статических геттерах; `HasStoredStory()`, `DeleteAllStoredKeys()`, `SaveSession()` |
+| Время бункера | `BunkerTimeManager`: `BunkerTime.AbsoluteMinutes`, `SaveSession()`, `ResetPersistedTime()`, восстановление с пересчётом индекса утра; `BunkerTimeTicker` пишет прогресс раз в 12 с, на `OnApplicationPause(true)`, `OnApplicationQuit` и `sceneUnloaded` |
+| Точки сохранения | после сна (`BunkerBedInteractable`), в конце миссии (`MissionController.EndMission`), в дебрифе (в бункер / в меню / повтор), при выходе из паузы (`BunkerPauseController.ExitToMainMenu`) |
+| Миссии | `MissionDefinition.requiresCombatBriefing` (+ `1` в `Resources/Missions/Mission2.asset`), `ProgressService.UnlockMission(id)`, гейт в `IsUnlocked()`, текст «ДОЖДИТЕСЬ ЗВОНКА КОМАНДИРА В БУНКЕРЕ» в `MissionDetailsPanel` |
+| Второй звонок | `BunkerWalkieTalkieEvent`: `WalkieCallStage { None, IntroBriefing, CombatBriefing }`, `combatBriefingLine` (2 строки, 7 с), `combatCallDelay = 1.5` с, `CombatCallRoutine()`, `IsCombatBriefingFinished` |
+| Субтитры | `briefingLine.text` — две строки с `\n`, `duration = 7`; плашка `StorySubtitles` 176 px; `BunkerStorySubtitles.FitPlateToText()` растит плашку под текст, `textWrappingMode = Normal`, `overflowMode = Overflow` |
+| Бейдж | `DesktopIconBadge` зажигается и на второй звонок (`IsCombatBriefingFinished` + `IsCombatAcknowledged`), прочитанность сохраняется |
+| Главное меню | `MainMenuController`: `continueButton` / `newGameButton` / `playButton`, `RefreshSaveButtons()` (взаимоисключающие наборы), `OnContinueGame()`, `OnNewGame()` с двойным подтверждением, общий `LoadBunker()` |
+| Editor | `Assets/Scripts/Editor/MainMenuSaveButtonsBuilder.cs` (`Tools ▸ UI ▸ Build MainMenu Save Buttons`), `Assets/Scripts/Editor/SaveProgressMenu.cs` (`Tools ▸ Reset Save Progress`), расширенный `MissionGateValidator` |
+
+### 28.2 Проверка (Play Mode, 09.12.2026)
+
+| Шаг | Результат |
+|---|---|
+| 1-й звонок | `briefingLine` — 2 строки, `alpha = 1.00`, `GetPreferredValues = 68` при высоте плашки 176 (обрезки нет), `duration = 7`; после реплики `BriefingDone = true`, создан `progress.json`, записаны `BunkerStory.Day`, `BriefingDone`, `BunkerTime.AbsoluteMinutes` |
+| Тренировка | `RecordResult(training_mission, Success)` → `IsCompleted = true`, `totalScore = 175`, но `IsUnlocked(mission_1) = false` (гейт закрыт) |
+| Возврат в бункер | `ringing = true`, `CallStage = CombatBriefing`, миссия остаётся закрытой |
+| 2-й звонок | Субтитр «Хорош, солдат…\nДля тебя есть задание — пройди первую миссию.» (2 строки), после: `CombatBriefingDone = true`, `unlockedMissionIds = [mission_1]`, ключ `CombatBriefingDone = 1` |
+| Перезапуск (Stop → Play) | День 1, часы 09:17 восстановлены (не 06:00), `intro/briefing/combat = true`, рация молчит, миссия открыта, `totalScore` сохранён |
+| «НОВАЯ ИГРА» | Первый клик — только подпись «НОВАЯ ИГРА?»; второй — `progress.json` удалён, ключей `BunkerStory.*`/`BunkerTime.*` нет, в бункере день 1, `06:00`, интро и 1-й звонок снова, `totalScore = 0`, миссия закрыта |
+| Настройки | `settings.json` не изменился: тот же SHA-256, размер 3084 и mtime |
+| Валидатор | `Tools ▸ Missions ▸ 1. Validate Mission Gating`: без тренировки — `false`, с тренировкой без звонка — `false`, с тренировкой и звонком — `true` |
+| Консоль | **0 ошибок** |
+
+### 28.3 Известные нюансы
+
+* Сохранение создаётся только при `SessionActive == true`: игрок должен зайти в бункер или миссию. Выход из меню на чистом запуске диск не трогает.
+* Отдельной кнопки «Сохранить» нет — пишем автоматически по событиям (см. 28.1).
+* Позиция игрока и состояние полёта дрона посреди миссии не сохраняются: «ПРОДОЛЖИТЬ» всегда открывает `Bunker(main)`.
+* `BunkerTime.AbsoluteMinutes` хранится как `int` (монотонные игровые минуты) — запаса хватает на годы игры.
+
