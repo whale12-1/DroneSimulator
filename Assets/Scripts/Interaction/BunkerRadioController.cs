@@ -42,7 +42,7 @@ public class BunkerRadioController : MonoBehaviour, IInteractable, ISecondaryInt
     [Tooltip("Если не назначены, находятся автоматически в текущей сцене бункера.")]
     [SerializeField] private BunkerStoryProgress storyProgress;
     [SerializeField] private BunkerStorySubtitles storySubtitles;
-    [SerializeField] private bool showFirstEntryHint = true;
+    [SerializeField] private bool showFirstEntryHint = false;
     [SerializeField] private BunkerStoryLine firstEntryLine = new BunkerStoryLine
     {
         speaker = "Персонаж",

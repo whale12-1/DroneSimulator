@@ -49,7 +49,7 @@ public class BunkerWalkieTalkieEvent : MonoBehaviour, IInteractable
     [SerializeField] private BunkerStoryLine briefingLine = new BunkerStoryLine
     {
         speaker = "Командир",
-        text = "Ну что, Слава, готов к службе? Пройди сначала инструктаж.",
+        text = "Ну что, салага, готов к службе?",
         duration = 5f
     };
 
